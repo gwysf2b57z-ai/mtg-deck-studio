@@ -289,6 +289,7 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
       <button class="btn pri" id="btnImport">⇪ Deckliste importieren</button>
       <button class="btn" id="btnAdd">＋ Karte</button>
       <button class="btn" id="btnRec">✦ Karten-Empfehlungen</button>
+      <button class="btn" id="btnBuild2">⚒ Deck aus Sammlung</button>
       <button class="btn" id="btnSim">⚔ Partie-Simulation</button>
       <button class="btn" id="btnExport">🛒 Cardmarket Export</button>
       <button class="btn ghost" id="btnRefresh" title="Preise und Kartendaten für dieses Deck neu laden">↻ Preise</button>
@@ -322,6 +323,11 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
             <button class="btn pri" id="collImport">Importieren</button>
           </div>
           <p class="help">ManaBox: Sammlung → Exportieren → <b>CSV</b>. Spalten Name, Set code, Collector number, Foil und Quantity werden erkannt (auch Moxfield-/Deckbox-CSV).</p>
+        </div>
+        <div class="panel">
+          <h2>Neues Deck aus Sammlung bauen</h2>
+          <p class="help">Die App sucht Commander in deinem Bestand, baut für jeden ein legales Deck nur aus deinen Karten (Farbidentität, Singleton, Rollen, Manakurve, Länder) und bewertet die besten drei.</p>
+          <button class="btn pri" id="btnBuild">⚒ Deck aus Sammlung bauen</button>
         </div>
         <div class="panel">
           <h2>Deck in den Bestand buchen</h2>
@@ -459,6 +465,20 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
     </div>
     <div id="simOut"></div>
     <details><summary class="help">Gegner-Datenbank anzeigen (100 Decks)</summary><div class="scroll" style="max-height:340px"><table class="tb" id="simDb"></table></div></details>
+  </div>
+</div></div>
+
+<div class="ov" id="ovBuild"><div class="modal wide">
+  <div class="mh"><h2>Deck aus Sammlung bauen</h2><button class="ib" data-close>✕</button></div>
+  <div class="mb">
+    <div class="grid4" style="align-items:end">
+      <label class="fld"><span>Commander</span><select id="bdCmdr"><option value="auto">Automatisch: beste 3 finden</option></select></label>
+      <label class="fld"><span>Karten aus bestehenden Decks</span><select id="bdExcl"><option value="incl">mitverwenden</option><option value="excl">ausschließen</option></select></label>
+      <label class="fld"><span>Kurz-Simulation</span><select id="bdSim"><option value="1">an (300 Partien, Bracket 2–3)</option><option value="0">aus (schneller)</option></select></label>
+      <button class="btn pri" id="bdGo">Decks bauen</button>
+    </div>
+    <div class="note">Gebaut wird nur aus deinem Bestand: 1 Commander, Nichtland-Karten nach Rollen (Ramp, Kartenvorteil, Entfernung, Brettlöscher, Schutz) und Synergie mit den Themen des Commanders, Länder aus deinem Bestand, Rest Standardländer. Reicht die Sammlung nicht für ein gutes Deck, steht das ehrlich dabei.</div>
+    <div id="bdOut" style="display:grid;gap:14px"></div>
   </div>
 </div></div>
 
@@ -902,8 +922,8 @@ const ROLE={
   tokens:{l:'Spielsteine',tip:'Erzeugt Kreatur-Spielsteine',
     t:x=>/create [^.]*\d+\/\d+[^.]*(?:creature )?tokens?/i.test(x)||/create [^.]*(?:Spirit|Soldier|Goblin|Warrior|Human|Zombie|Angel|Knight)[^.]*tokens?/i.test(x)}
 };
-function analyze(){
-  const deck=D(),cards=deck.cards.filter(c=>c.board!=='side');
+function analyze(list){
+  const cards=(list||D().cards).filter(c=>c.board!=='side');
   const res={known:0,unknown:0,lands:0,landsMDFC:0,spells:0,mvSum:0,mvN:0,creatures:0,roles:{},gc:[],flags:[],total:0,pips:{W:0,U:0,B:0,R:0,G:0},cheap:0,expensive:0};
   for(const k in ROLE)res.roles[k]=[];
   for(const c of cards){
@@ -1460,8 +1480,8 @@ function cardSides(inf,th){
   else{e=th.E.test(x);p=th.P.test(x)}
   return {e,p};
 }
-function deckThemes(){
-  const d=D();const cards=d.cards.filter(c=>c.board!=='side').map(c=>({c,inf:info(c.name)})).filter(x=>x.inf&&!/\bLand\b/.test(x.inf.type.split('//')[0]));
+function deckThemes(list){
+  const cards=(list||D().cards).filter(c=>c.board!=='side').map(c=>({c,inf:info(c.name)})).filter(x=>x.inf&&!/\bLand\b/.test(x.inf.type.split('//')[0]));
   // häufigster Kreaturentyp (oder vom Commander genannter)
   const cnt={};cards.forEach(({inf})=>{const m=inf.type.split('—')[1];if(m&&/Creature/.test(inf.type))m.split('//')[0].trim().split(/\s+/).forEach(t=>cnt[t]=(cnt[t]||0)+1)});
   const cmdText=cards.filter(x=>x.c.board==='cmdr').map(x=>x.inf.text).join(' ');
@@ -1649,16 +1669,17 @@ function matchCard(c,inf){
   const ty=inf?inf.type.split('//')[0]:'';const x=inf?(inf.text||''):'';
   const crea=/Creature/.test(ty);
   return {...base,name:inf?inf.name:c.name,crea,pw:/Planeswalker/.test(ty),
-    pow:crea?(inf&&inf.pow!=null?inf.pow:Math.max(1,base.mv-1)):0,
+    pow:crea?(inf&&inf.pow!=null?inf.pow:Math.max(1,base.mv-1))+(base.roles.length?1:0)+(/(?:when|whenever)[^.]*(?:enters|attacks|dies)/i.test(x)?1:0):0,
     fly:/\bFlying\b/i.test(x),tokMake:/create [^.]*(?:creature )?tokens?/i.test(x)&&!crea?2:/create [^.]*tokens?/i.test(x)?1:0,
     anthem:/creatures you control get \+(\d)/i.test(x)?1:0,
     instant:/Instant/.test(ty)||/\bFlash\b/.test(x)};
 }
-function buildMatchDeck(){
+function buildMatchDeck(list){
+  list=list||D().cards;
   const lib=[];let cmdr=null;
-  for(const c of D().cards){if(c.board==='side')continue;const mc=matchCard(c,info(c.name));if(c.board==='cmdr'){cmdr=mc;continue}for(let i=0;i<c.qty;i++)lib.push(mc)}
+  for(const c of list){if(c.board==='side')continue;const mc=matchCard(c,info(c.name));if(c.board==='cmdr'){cmdr=mc;continue}for(let i=0;i<c.qty;i++)lib.push(mc)}
   // Commander-Motor erkennen
-  if(cmdr){const inf=info(D().cards.find(c=>c.board==='cmdr').name)||{};const x=inf.text||'';
+  if(cmdr){const inf=info(list.find(c=>c.board==='cmdr').name)||{};const x=inf.text||'';
     cmdr.engineGy=/leave(?:s)? your graveyard/i.test(x)&&/create/i.test(x);
     cmdr.tokPow=(x.match(/create (?:a|one|two) (\d+)\/\d+/i)||[])[1]*1||2;
     cmdr.loyalty=num(inf.loyalty)||(cmdr.pw?5:0);
@@ -1712,7 +1733,7 @@ function playMatch(deck,opps,R){
       if(cm&&cm.ult&&me.cmdrOut&&me.loyal>=5&&me.tokens>=3){me.loyal-=4;dmg+=me.tokens*((cm.tokPow)||2)}
       const fly=me.board.filter(c=>c.fly).reduce((a,c)=>a+c.pow,0);
       dmg=fly+(dmg-fly)*(1-tgt.bl);
-      tgt.life-=dmg;
+      tgt.life-=dmg;me.dealt=(me.dealt||0)+dmg;
       // ein paar Token gehen im Kampf verloren
       if(me.tokens>0&&R()<tgt.bl)me.tokens=Math.max(0,me.tokens-1);
       if(tgt.life<=0)tgt.dead=true;
@@ -1727,7 +1748,7 @@ function playMatch(deck,opps,R){
       const eff=o.kill+o.setup;
       // Interaktion gegen mich
       const myThreat=myPower()+(me.cmdrOut?6:0);
-      if(R()<o.i){
+      if(R()<o.i*(window.__oppI||0.8)){
         const others=alive().filter(x=>x!==o);const pickMe=R()<(1+myThreat/8)/(1+myThreat/8+others.length);
         if(pickMe&&(me.cmdrOut||me.board.length)){
           if(me.cmdrOut&&(R()<0.5||!me.board.length)){me.cmdrOut=false;me.tax+=2;me.board=me.board.filter(c=>!c.isCmdr)}
@@ -1747,7 +1768,7 @@ function playMatch(deck,opps,R){
       // Sieg per Kombo
       if(o.a==='combo'&&t>=eff&&R()<0.55)return {res:'loss',t,by:o,how:'Kombo',me};
       // Angriff
-      const ramp=Math.max(0,t-(eff-5));let dmg=ramp*o.p*4*(t>=eff?1.8:1);
+      const ramp=Math.max(0,t-(eff-5));let dmg=ramp*o.p*(window.__oppDmg||4)*(t>=eff?1.8:1);
       if(dmg>0){
         const tg=alive().filter(x=>x!==o);const all=[{me:true,life:me.life,w:1+myThreat/10},...tg.map(x=>({o:x,life:x.life,w:1}))];
         const tot=all.reduce((a,x)=>a+x.w,0);let r=R()*tot;let pick=all[0];for(const x of all){r-=x.w;if(r<=0){pick=x;break}}
@@ -1812,6 +1833,141 @@ function renderSim(st){
 }
 $('#btnSim').addEventListener('click',()=>{renderSimDb();openOv('#ovSim')});
 $('#simGo').addEventListener('click',()=>{const b=$('#simGo');b.disabled=true;b.textContent='Rechne …';setTimeout(()=>{try{renderSim(runMatches())}catch(e){$('#simOut').innerHTML='<div class="note">Fehler: '+esc(e.message)+'</div>';console.error(e)}b.disabled=false;b.textContent='Simulation starten'},30)});
+
+
+/* ================= Deck aus Sammlung bauen ================= */
+function collInfos(excl){
+  const used=new Set();if(excl)S.decks.forEach(d=>d.cards.forEach(c=>used.add(ak(c.name))));
+  const m=new Map();
+  for(const e of S.collection){const inf=info(e.name);if(!inf||used.has(norm(inf.name)))continue;if(inf.legal&&inf.legal!=='legal')continue;m.set(norm(inf.name),inf)}
+  return [...m.values()];
+}
+const isCmdrCand=inf=>/Legendary/.test(inf.type)&&/Creature/.test(inf.type.split('//')[0])||/can be your commander/i.test(inf.text||'');
+const ciOk=(inf,ci)=>inf.ci.every(x=>ci.includes(x));
+function buildFor(cmdr,all){
+  const ci=cmdr.ci;
+  const pool=all.filter(x=>x!==cmdr&&ciOk(x,ci)&&!isBasic(x.name));
+  const lands=pool.filter(x=>/\bLand\b/.test(x.type.split('//')[0]));
+  const spells=pool.filter(x=>!/\bLand\b/.test(x.type.split('//')[0]));
+  const mk=(inf,board='main',qty=1)=>({id:uid(),name:inf.name,qty,board,set:'',cn:'',finish:'nonfoil',alt:'',owned:false,noBuy:false,note:'',orig:''});
+  // Themen aus Commander + Pool
+  const probe=[mk(cmdr,'cmdr'),...spells.map(x=>mk(x))];
+  const themes=deckThemes(probe).filter(t=>{const sd=cardSides(cmdr,t);return sd.e||sd.p||t.w>=8});
+  const scored=spells.map(inf=>{const sy=scoreSynergy(inf,themes,[cmdr.name]);return {inf,syn:sy.score,hits:sy.hits,roles:rolesOf(inf)}});
+  const pick=new Set(),chosen=[];
+  const add=x=>{if(pick.has(x.inf.name))return false;pick.add(x.inf.name);chosen.push(x);return true};
+  const val=x=>x.syn+(x.inf.cmc<=2?3:0)-Math.max(0,x.inf.cmc-4)*2.5;
+  const quota={ramp:10,draw:9,removal:8,wipe:2,protect:2};
+  for(const [k,q] of Object.entries(quota)){
+    const c=scored.filter(x=>x.roles.includes(k)).sort((a,b)=>val(b)+(k==='ramp'&&a.inf.cmc>b.inf.cmc?2:0)-val(a));
+    let n=chosen.filter(x=>x.roles.includes(k)).length;for(const x of c){if(n>=q)break;if(add(x))n++}
+  }
+  // Rest nach Synergie, Kurve begrenzen
+  const nonLandTarget=63;
+  const rest=scored.filter(x=>!pick.has(x.inf.name)).sort((a,b)=>val(b)-val(a));
+  for(const x of rest){
+    if(chosen.length>=nonLandTarget)break;
+    const hi=chosen.filter(y=>y.inf.cmc>=6).length,mid=chosen.filter(y=>y.inf.cmc>=5).length;
+    if(x.inf.cmc>=6&&hi>=5)continue;if(x.inf.cmc>=5&&mid>=13)continue;
+    add(x);
+  }
+  // Länder: Karsten-Formel
+  const avg=chosen.length?chosen.reduce((a,x)=>a+x.inf.cmc,0)/chosen.length:3;
+  const cheap=chosen.filter(x=>x.inf.cmc<=2&&(x.roles.includes('ramp')||x.roles.includes('draw'))).length;
+  let landN=Math.max(33,Math.min(40,Math.round(31.42+3.13*avg-0.28*cheap)));
+  const totalSlots=99;
+  if(chosen.length+landN>totalSlots)landN=totalSlots-chosen.length;
+  // freie Plätze zuerst mit weiteren Zaubern auffüllen (Kurve beachten)
+  for(const x of scored.filter(x=>!pick.has(x.inf.name)).sort((a,b)=>val(b)-val(a))){
+    if(chosen.length+landN>=totalSlots)break;
+    if(x.inf.cmc>=6&&chosen.filter(y=>y.inf.cmc>=6).length>=6)continue;add(x);
+  }
+  if(chosen.length+landN<totalSlots)landN=totalSlots-chosen.length;
+  const goodLands=lands.filter(l=>!/enters (?:the battlefield )?tapped/i.test(l.text)||/unless|if you control/i.test(l.text)).concat(lands.filter(l=>/enters (?:the battlefield )?tapped/i.test(l.text)&&!/unless|if you control/i.test(l.text)));
+  const nb=goodLands.slice(0,Math.min(goodLands.length,Math.round(landN*0.45)));
+  const basicsN=Math.max(0,landN-nb.length);
+  // Standardländer nach Farbsymbolen verteilen
+  const pips={W:0,U:0,B:0,R:0,G:0};chosen.concat([{inf:cmdr}]).forEach(x=>(x.inf.mana.match(/\{[^}]+\}/g)||[]).forEach(m=>{for(const c of 'WUBRG')if(m.includes(c))pips[c]++}));
+  const cols=ci.length?ci:['C'];const BN={W:'Plains',U:'Island',B:'Swamp',R:'Mountain',G:'Forest',C:'Wastes'};
+  const ptot=cols.reduce((a,c)=>a+(pips[c]||1),0);let left=basicsN;const basics=[];
+  cols.forEach((c,i)=>{const n=i===cols.length-1?left:Math.round(basicsN*(pips[c]||1)/ptot);left-=n;if(n>0)basics.push({name:BN[c],qty:n})});
+  const cards=[mk(cmdr,'cmdr'),...chosen.map(x=>mk(x.inf)),...nb.map(x=>mk(x)),...basics.map(b=>({...mk({name:b.name}),qty:b.qty}))];
+  const total=cards.reduce((a,c)=>a+c.qty,0);
+  return {cmdr,cards,chosen,themes,total,missing:Math.max(0,100-total),nonland:chosen.length,poolSize:spells.length,landN,nb:nb.length,basicsN};
+}
+function rateBuild(b,doSim){
+  const a=analyze(b.cards);
+  const synAvg=b.chosen.length?b.chosen.reduce((s,x)=>s+x.syn,0)/b.chosen.length:0;
+  const synPct=Math.round(Math.min(100,synAvg*2.5));
+  const n=k=>a.roles[k].length;
+  const lights=[['Ramp',n('ramp'),10,7],['Kartenvorteil',n('draw'),10,7],['Entfernung',n('removal'),8,5],['Brettlöscher',n('wipe'),2,1],['Schutz',n('protect'),2,1]].map(([l,v,g,y])=>({l,v,c:v>=g?'g':v>=y?'y':'r'}));
+  const roleScore=lights.reduce((s,x)=>s+(x.c==='g'?20:x.c==='y'?10:0),0);
+  let wr=null;
+  if(doSim&&b.total>=90){const deck=buildMatchDeck(b.cards);const pool=OPP_DB.decks.filter(o=>o.b<=3);const R=rng(777);let w=0;const N=300;
+    for(let g=0;g<N;g++){const opps=[];while(opps.length<3){const o=pool[Math.floor(R()*pool.length)];if(!opps.includes(o))opps.push(o)}if(playMatch(deck,opps,R).res==='win')w++}wr=w/N}
+  const curvePen=Math.max(0,a.avg-3.3)*20;
+  const score=Math.round(synPct*0.4+roleScore*0.35+(wr!=null?wr*100*0.5:0)-curvePen-b.missing*2);
+  let br=a.gc.length>3?4:a.gc.length?3:2;
+  return {a,synPct,lights,wr,score,br};
+}
+let buildRes=[];
+function runBuild(){
+  const all=collInfos($('#bdExcl').value==='excl');
+  const out=$('#bdOut');
+  const missingData=S.collection.filter(e=>!info(e.name)).length;
+  if(!all.length){out.innerHTML=`<div class="empty"><h3>Keine Kartendaten</h3><p>Dein Bestand ist leer oder die Kartendaten von Scryfall fehlen noch${missingData?` (${missingData} Einträge ohne Daten)`:''}.</p></div>`;return}
+  let cands=all.filter(isCmdrCand);
+  const sel=$('#bdCmdr').value;
+  if(sel!=='auto')cands=cands.filter(c=>norm(c.name)===sel);
+  if(!cands.length){out.innerHTML='<div class="empty"><h3>Kein Commander im Bestand</h3><p>In deiner Sammlung ist keine legendäre Kreatur. Ohne Commander kann die App kein Deck bauen.</p></div>';return}
+  // grobe Vorauswahl: Commander mit dem größten Kartenpool in ihren Farben
+  cands=cands.map(c=>({c,n:all.filter(x=>ciOk(x,c.ci)).length})).sort((a,b)=>b.n-a.n).slice(0,sel==='auto'?12:1).map(x=>x.c);
+  const doSim=$('#bdSim').value==='1';
+  const builds=cands.map(c=>buildFor(c,all)).map(b=>({...b,r:rateBuild(b,false)}));
+  builds.sort((x,y)=>y.r.score-x.r.score);
+  buildRes=builds.slice(0,3).map(b=>({...b,r:rateBuild(b,doSim)}));
+  buildRes.sort((x,y)=>y.r.score-x.r.score);
+  renderBuild(missingData);
+}
+function renderBuild(missingData){
+  const out=$('#bdOut');
+  out.innerHTML=(missingData?`<div class="note">${missingData} Bestandskarten haben noch keine Scryfall-Daten und wurden nicht berücksichtigt.</div>`:'')+buildRes.map((b,i)=>{
+    const r=b.r,a=r.a;const ok=b.missing===0&&b.nonland>=55;
+    const top=b.chosen.slice().sort((x,y)=>y.syn-x.syn).slice(0,8);
+    return `<div class="rec" style="grid-template-columns:180px minmax(0,1fr)">
+      <div>${b.cmdr.img?`<img loading="lazy" src="${esc(b.cmdr.img)}" alt="${esc(b.cmdr.name)}">`:''}</div>
+      <div style="display:grid;gap:10px;align-content:start">
+        <div class="flex" style="justify-content:space-between"><div><b style="font-size:18px">${i+1}. ${esc(b.cmdr.name)}</b> ${manaHTML(b.cmdr.mana)}<div class="help">${b.total}/100 Karten · ${b.nonland} Zauber · ${b.landN} Länder (${b.nb} aus Bestand, ${b.basicsN} Standard) · Pool in diesen Farben: ${b.poolSize} Zauber</div></div><span class="bd ${ok?'own':'exp'}" style="font-size:13px">Gesamtwert ${r.score}</span></div>
+        ${ok?'':`<div class="note" style="border-left-color:var(--bad)"><b>Ehrlich:</b> ${b.missing?`Es fehlen ${b.missing} Karten bis 100. `:''}${b.nonland<55?`Nur ${b.nonland} passende Zauber in deiner Sammlung – ein gutes Deck braucht etwa 60–64. `:''}Das Deck ist ein Gerüst, kein fertiges Deck. Fehlende Plätze kannst du nach dem Speichern über „Karten-Empfehlungen“ füllen.</div>`}
+        <div class="agrid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
+          <div class="am"><div class="h"><span>Synergie</span><i class="light ${r.synPct>=60?'g':r.synPct>=35?'y':'r'}"></i></div><div class="val">${r.synPct}<small>/100</small></div></div>
+          <div class="am"><div class="h"><span>Ø Manawert</span><i class="light ${a.avg<=3?'g':a.avg<=3.5?'y':'r'}"></i></div><div class="val">${dz(a.avg,2)}</div></div>
+          ${r.lights.map(l=>`<div class="am"><div class="h"><span>${esc(l.l)}</span><i class="light ${l.c}"></i></div><div class="val">${l.v}</div></div>`).join('')}
+          <div class="am"><div class="h"><span>Bracket</span></div><div class="val">${r.br}</div></div>
+          ${r.wr!=null?`<div class="am"><div class="h"><span>Siegquote (Sim.)</span><i class="light ${r.wr>=.28?'g':r.wr>=.2?'y':'r'}"></i></div><div class="val">${Math.round(r.wr*100)} %<small> fair 25 %</small></div></div>`:''}
+        </div>
+        <div class="help"><b>Themen:</b> ${b.themes.slice(0,4).map(t=>esc(t.l)).join(' · ')||'keine klaren Themen erkannt'}</div>
+        <div class="help"><b>Stärkste Synergie-Karten:</b> ${top.map(x=>esc(x.inf.name)).join(' · ')}</div>
+        <details><summary class="help">Komplette Liste anzeigen</summary><div class="oracle" style="font-size:13px;max-height:300px;overflow:auto">${esc(listText(b.cards))}</div></details>
+        <div class="flex"><button class="btn pri" data-bsave="${i}">Als neues Deck speichern</button><button class="btn" data-bcopy="${i}">⧉ Liste kopieren</button>${b.missing||b.nonland<60?`<button class="btn" data-bfill="${i}">Speichern & fehlende Karten suchen</button>`:''}</div>
+      </div></div>`}).join('')+`<div class="help" style="font-size:12px">Bewertung: Synergie (40 %), Rollen-Ampeln (35 %), Kurz-Simulation gegen Bracket 2–3 (falls an), Abzug für hohe Kurve und fehlende Karten. Alle Karten außer Standardländern stammen aus deinem Bestand und gelten als „Im Bestand“.</div>`;
+  out.querySelectorAll('[data-bsave],[data-bfill]').forEach(btn=>btn.addEventListener('click',()=>{
+    const b=buildRes[+(btn.dataset.bsave??btn.dataset.bfill)];
+    const d=newDeck(b.cmdr.name.split(',')[0]+' (aus Sammlung)');d.cards=b.cards.map(c=>({...c,id:uid()}));S.decks.push(d);S.active=d.id;S.settings.tab='deck';save();render();sync();
+    toast('Neues Deck „'+d.name+'“ gespeichert');btn.disabled=true;
+    if(btn.dataset.bfill!=null){closeOv(btn);$('#recFocus').value='auto';openOv('#ovRec');runRec()}
+  }));
+  out.querySelectorAll('[data-bcopy]').forEach(btn=>btn.addEventListener('click',()=>copyText(listText(buildRes[+btn.dataset.bcopy].cards))));
+}
+function listText(cards){const cm=cards.filter(c=>c.board==='cmdr'),mn=cards.filter(c=>c.board!=='cmdr');return 'Commander\n'+cm.map(c=>c.qty+' '+c.name).join('\n')+'\n\nDeck\n'+mn.map(c=>c.qty+' '+c.name).join('\n')}
+function openBuild(){
+  const all=collInfos(false);const c=all.filter(isCmdrCand).sort((a,b)=>a.name.localeCompare(b.name));
+  $('#bdCmdr').innerHTML='<option value="auto">Automatisch: beste 3 finden</option>'+c.map(x=>`<option value="${esc(norm(x.name))}">${esc(x.name)}</option>`).join('');
+  $('#bdOut').innerHTML=c.length?`<div class="help">${c.length} mögliche Commander in deinem Bestand gefunden.</div>`:'';
+  openOv('#ovBuild');
+}
+$('#btnBuild').addEventListener('click',openBuild);$('#btnBuild2').addEventListener('click',openBuild);
+$('#bdGo').addEventListener('click',()=>{const b=$('#bdGo');b.disabled=true;b.textContent='Baue …';setTimeout(()=>{try{runBuild()}catch(e){$('#bdOut').innerHTML='<div class="note">Fehler: '+esc(e.message)+'</div>';console.error(e)}b.disabled=false;b.textContent='Decks bauen'},30)});
 
 /* ================= Cardmarket-Export ================= */
 function buildExport(){
@@ -1975,7 +2131,7 @@ window.addEventListener('storage',e=>{if(e.key===LS_STATE&&e.newValue){try{S=fix
 render();
 if(!storageOK)toast('⚠ localStorage nicht verfügbar – Daten gehen beim Schließen verloren. JSON-Export nutzen!');
 sync();
-window.__mtgds={get S(){return S},get C(){return C},parseList,compute,buildExport,sync};
+window.__mtgds={get S(){return S},get C(){return C},parseList,compute,buildExport,sync,buildMatchDeck,playMatch,rng,OPP_DB};
 }
 </script>
 </body>
