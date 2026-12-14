@@ -432,15 +432,16 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
   <div class="mb">
     <div class="grid4" style="align-items:end">
       <label class="fld"><span>Schwerpunkt</span><select id="recFocus">
-        <option value="auto">Automatisch: größte Schwachstellen</option>
+        <option value="combo">Beste Synergien mit meinem Deck</option>
+        <option value="auto">Lücken füllen: größte Schwachstellen</option>
         <option value="ramp">Ramp / Mana</option><option value="draw">Kartenvorteil</option>
         <option value="removal">Gezielte Entfernung</option><option value="wipe">Brettlöscher</option>
-        <option value="protect">Schutz</option><option value="synergy">Commander-Synergie</option></select></label>
+        <option value="protect">Schutz</option><option value="synergy">Commander-Schlagworte (einfach)</option></select></label>
       <label class="fld"><span>Max. Preis pro Karte (€)</span><input id="recMax" type="number" min="0" step="0.5" value="5"></label>
       <label class="fld"><span>Quelle</span><select id="recSrc"><option value="all">Alle legalen Karten (Scryfall)</option><option value="coll">Nur mein Kartenbestand</option></select></label>
       <button class="btn pri" id="recGo">Empfehlungen suchen</button>
     </div>
-    <div id="recInfo" class="note">Die App sucht Karten in der Farbidentität deines Commanders, die deine schwächsten Bereiche aus der Deck-Analyse stärken, sortiert nach Beliebtheit (EDHREC-Rang). Für jede Karte gibt es einen Austauschvorschlag und eine Goldfish-Simulation (2.000 Testspiele ohne Gegner).</div>
+    <div id="recInfo" class="note">„Beste Synergien“ erkennt die Themen deines Decks (z. B. Friedhof verlassen, Millen, Geister, Spielsteine) aus Commander und Regeltexten und bewertet jede Kandidatenkarte danach, mit wie vielen Karten deines Decks sie zusammenspielt. „Lücken füllen“ sucht dagegen nach Schwachstellen der Deck-Analyse. Für jede Karte gibt es einen Austauschvorschlag und eine Goldfish-Simulation (2.000 Testspiele ohne Gegner).</div>
     <div id="recList" style="display:grid;gap:12px"></div>
   </div>
 </div></div>
@@ -1385,7 +1386,7 @@ function simulate(deck,games=2000,role=null,seed=20261214){
   }
   return {spent4:spent4/games,spent6:spent6/games,cmdrOn:cmdrOn/games,roleBy4:roleBy4/games,screw:screw/games,flood:flood/games};
 }
-function cutCandidate(analysis,exclude,role){
+function cutCandidate(analysis,exclude,role,synMap){
   const d=D();let best=null,bs=-1e9;
   for(const c of d.cards){
     if(c.board!=='main'||isBasic(c.name)||exclude.has(c.id))continue;
@@ -1397,11 +1398,122 @@ function cutCandidate(analysis,exclude,role){
     r.forEach(k=>{if(TARGET[k]){const have=analysis.roles[k].length;sc-=have<=TARGET[k]?4:1}else sc-=1.2});
     if(!r.length)sc+=2;
     if(role&&r.includes(role))sc-=3;
+    if(synMap&&synMap.size){const v=synMap.get(c.id)||0;const mx=Math.max(1,...synMap.values());sc-=6*v/mx}
     if(sc>bs){bs=sc;best={c,inf,roles:r}}
   }
   return best;
 }
 let recState={list:[],a:null,base:null};
+
+/* ---------- Synergie-Engine ---------- */
+// Jedes Thema hat Enabler (E) und Payoffs (P). Kandidat E ↔ Deck P und umgekehrt = Synergie.
+const THEMES=[
+  {id:'gyleave',l:'Friedhof verlassen',
+    P:/(?:cards? |one or more cards )(?:leave|leaves|left) (?:your|a) graveyard|whenever [^.]*(?:is put|are put) into exile from (?:your|a) graveyard/i,
+    E:/(?:return|put|exile|cast|play)s?[^.]*(?:from|in) (?:your|a|target player's|each player's|their) graveyards?|\b(?:flashback|escape|unearth|embalm|eternalize|retrace|jump-start|encore|disturb|aftermath|scavenge)\b/i,
+    q:'(o:"leave your graveyard" or o:"leaves your graveyard" or o:"from your graveyard" or kw:flashback or kw:escape or kw:unearth or kw:encore or kw:embalm or kw:disturb)'},
+  {id:'fill',l:'Friedhof füllen (Millen/Abwerfen)',
+    E:/\bmills? (?:a|one|two|three|four|five|X|\w+) cards?|\bdiscards? (?:a|one|two|three|X|\w+|that many) cards?|put the top [^.]* into your graveyard/i,
+    P:/whenever you (?:mill|discard|cycle)|for each (?:\w+ )?card in your graveyard|cards? in your graveyard|threshold|delirium|descend|from your graveyard/i,
+    q:'(o:"mill" or o:"discard a card" or o:"whenever you discard" or o:"cards in your graveyard")'},
+  {id:'tribe',l:'Kreaturentyp',dyn:true},
+  {id:'tokens',l:'Spielsteine & breites Board',
+    E:/create [^.]*tokens?/i,
+    P:/(?:creatures|tokens) you control get \+|for each creature you control|whenever (?:one or more )?(?:creature )?tokens? (?:you control )?(?:enter|are created)|whenever (?:a|another) (?:nontoken )?creature (?:you control )?enters|populate|double strike/i,
+    q:'((o:create o:token) or o:"creatures you control get +" or o:"for each creature you control")'},
+  {id:'historic',l:'Artefakte & Historisch',
+    E:/__TYPE_ARTIFACT__/,P:/historic|whenever you cast an artifact|artifacts? you control|for each artifact|artifact spell/i,
+    q:'(o:historic or o:"artifact spell" or o:"artifacts you control" or o:"whenever you cast an artifact")'},
+  {id:'combat',l:'Angriff & Doppelschlag',
+    E:/double strike|additional combat|extra combat|creatures you control get \+\d|gain haste/i,
+    P:/whenever [^.]* attacks|deals combat damage to a player|whenever one or more creatures you control (?:attack|deal combat damage)/i,
+    q:'(o:"double strike" or o:"additional combat" or o:"creatures you control get +" or o:"deals combat damage to a player")'},
+  {id:'recurcheap',l:'Billige Permanents zurückholen',
+    E:/__CHEAP_PERMANENT__/,P:/(?:mana value|converted mana cost) (?:3|2|three|two) or less from your graveyard/i,
+    q:'(o:"mana value 3 or less" o:graveyard)'},
+  {id:'counters',l:'+1/+1-Marken',
+    E:/\+1\/\+1 counters?/i,P:/proliferate|whenever (?:one or more )?\+1\/\+1 counters?|for each \+1\/\+1 counter|with (?:a|one or more) \+1\/\+1 counters?/i,
+    q:'(o:"+1/+1 counter" or o:proliferate)'}
+];
+function cardSides(inf,th){
+  const x=(inf.text||'').replace(/\([^)]*\)/g,'');const front=inf.type.split('//')[0];
+  let e=false,p=false;
+  if(th.id==='historic'){e=/Artifact|Legendary|Saga/.test(front);p=th.P.test(x)}
+  else if(th.id==='recurcheap'){e=!/\bLand\b/.test(front)&&/Creature|Artifact|Enchantment/.test(front)&&inf.cmc<=3&&/(?:when|whenever) [^.]* enters/i.test(x);p=th.P.test(x)}
+  else if(th.id==='tribe'){e=th.re.test(inf.type)||th.mk.test(x);p=th.pay.test(x)}
+  else{e=th.E.test(x);p=th.P.test(x)}
+  return {e,p};
+}
+function deckThemes(){
+  const d=D();const cards=d.cards.filter(c=>c.board!=='side').map(c=>({c,inf:info(c.name)})).filter(x=>x.inf&&!/\bLand\b/.test(x.inf.type.split('//')[0]));
+  // häufigster Kreaturentyp (oder vom Commander genannter)
+  const cnt={};cards.forEach(({inf})=>{const m=inf.type.split('—')[1];if(m&&/Creature/.test(inf.type))m.split('//')[0].trim().split(/\s+/).forEach(t=>cnt[t]=(cnt[t]||0)+1)});
+  const cmdText=cards.filter(x=>x.c.board==='cmdr').map(x=>x.inf.text).join(' ');
+  const sortedT=Object.entries(cnt).sort((a,b)=>b[1]-a[1]);
+  let tribe=sortedT.find(([t,n])=>n>=2&&new RegExp('\\b'+t+'s?\\b').test(cmdText))||sortedT.find(([t,n])=>n>=5&&!/^(Human|Wizard|Warrior|Soldier|Cleric|Advisor|Knight|Shaman|Rogue|Beast)$/.test(t));
+  const themes=THEMES.map(t=>({...t}));
+  const tt=themes.find(t=>t.id==='tribe');
+  if(tribe){const T=tribe[0];tt.l='Kreaturentyp: '+T;tt.re=new RegExp('\\b'+T+'\\b');tt.mk=new RegExp('create [^.]*'+T,'i');tt.pay=new RegExp('(?:other |another )?'+T+'s? (?:you control|spells?|creatures?)|whenever (?:a|another) '+T,'i');tt.q=`(t:${T.toLowerCase()} or o:"${T}")`}
+  else tt.skip=true;
+  const res=[];
+  for(const th of themes){if(th.skip)continue;
+    const E=[],P=[];let w=0;
+    for(const {c,inf} of cards){const sd=cardSides(inf,th);const k=c.board==='cmdr'?5:1;if(sd.e){E.push(inf.name);w+=k}if(sd.p){P.push(inf.name);w+=k*1.5}}
+    if(E.length+P.length>=3)res.push({...th,eL:E,pL:P,w});
+  }
+  res.sort((a,b)=>b.w-a.w);
+  return res;
+}
+function scoreSynergy(inf,themes,cmdrNames){
+  let score=0;const hits=[];
+  for(const th of themes){
+    const sd=cardSides(inf,th);if(!sd.e&&!sd.p)continue;
+    const partners=new Set();if(sd.e)th.pL.forEach(n=>partners.add(n));if(sd.p)th.eL.forEach(n=>partners.add(n));
+    partners.delete(inf.name);if(!partners.size)continue;
+    const pl=[...partners].sort((a,b)=>cmdrNames.includes(b)-cmdrNames.includes(a));
+    let sc=pl.length+(pl.some(n=>cmdrNames.includes(n))?6:0);
+    if(sd.e&&sd.p)sc*=1.3; // Karte ist Motor und Belohnung zugleich
+    score+=sc*(1+th.w/100);
+    hits.push({l:th.l,role:sd.e&&sd.p?'Motor & Belohnung':sd.e?'liefert':'profitiert',partners:pl});
+  }
+  if(inf.cmc<=2)score*=1.1;else if(inf.cmc>=6)score*=0.8;
+  return {score,hits};
+}
+async function runSynergy(d,cmdrs,ci,max,inDeck){
+  const themes=deckThemes();recState.themes=themes;
+  const cmdrNames=cmdrs.map(c=>c.name);
+  const box=$('#recList');
+  if(!themes.length)return [];
+  box.innerHTML='<div class="help">Erkannte Themen: '+themes.map(t=>esc(t.l)+' ('+(t.eL.length+t.pL.length)+')').join(' · ')+' – suche Kandidaten …</div>';
+  const pool=new Map();
+  if($('#recSrc').value==='coll'){
+    for(const e of S.collection){const inf=info(e.name);if(inf)pool.set(norm(inf.name),inf)}
+  }else{
+    for(const th of themes.slice(0,4)){
+      const full=`${th.q} id<=${ci} f:commander game:paper -t:land${max!=null&&max>0?' eur<='+max:''}`;
+      let r=null;try{r=await sf('/cards/search?order=edhrec&unique=cards&q='+encodeURIComponent(full))}catch(e){continue}
+      for(const c of (r&&r.data)||[]){const s=summ(c);if(!C.cards[norm(s.name)])storeCard(s);pool.set(norm(s.name),s)}
+    }
+    saveCache();
+  }
+  const out=[];
+  for(const inf of pool.values()){
+    if(inDeck.has(norm(inf.name)))continue;
+    if(inf.ci.some(x=>!ci.toUpperCase().includes(x)))continue;
+    if(/\bLand\b/.test(inf.type.split('//')[0])||inf.legal&&inf.legal!=='legal')continue;
+    if(max!=null&&max>0&&inf.eur!=null&&inf.eur>max)continue;
+    const sy=scoreSynergy(inf,themes,cmdrNames);if(sy.score<=0)continue;
+    out.push({inf,role:'synergy',syn:sy});
+  }
+  out.sort((a,b)=>b.syn.score-a.syn.score);
+  return out;
+}
+function deckSynScore(themes){
+  const m=new Map();if(!themes)return m;
+  for(const c of D().cards){const inf=info(c.name);if(!inf)continue;let n=0;for(const th of themes){const sd=cardSides(inf,th);if(sd.e)n+=th.pL.length;if(sd.p)n+=th.eL.length}m.set(c.id,n)}
+  return m;
+}
+
 async function runRec(){
   const d=D();const cmdrs=d.cards.filter(c=>c.board==='cmdr').map(c=>info(c.name)).filter(Boolean);
   const box=$('#recList');
@@ -1412,10 +1524,12 @@ async function runRec(){
   let focus=$('#recFocus').value;
   const weak=weakRoles(a);
   const focusList=focus==='auto'?[...weak.slice(0,2),'synergy']:[focus];
+  recState.themes=null;
   const inDeck=new Set(d.cards.map(c=>ak(c.name)));
   box.innerHTML='<div class="help">Suche passende Karten …</div>';
-  const found=[];const seen=new Set();
-  if($('#recSrc').value==='coll'){
+  let found=[];const seen=new Set();
+  if(focus==='combo'){found=await runSynergy(d,cmdrs,ci,max,inDeck)}
+  else if($('#recSrc').value==='coll'){
     // Nur Bestand: lokal klassifizieren
     const syn=synergyQuery(cmdrs);
     for(const e of S.collection){
@@ -1439,9 +1553,9 @@ async function runRec(){
   if(!found.length){box.innerHTML='<div class="empty"><h3>Nichts gefunden</h3><p>Preisgrenze erhöhen oder anderen Schwerpunkt wählen.</p></div>';return}
   // Austauschvorschläge + Simulation
   const baseDeck=buildSimDeck(d.cards);const base=simulate(baseDeck);recState.base=base;
-  const used=new Set();
+  const used=new Set();const synMap=deckSynScore(recState.themes||deckThemes());
   recState.list=found.slice(0,12).map(f=>{
-    const cut=cutCandidate(a,used,f.role);if(cut)used.add(cut.c.id);
+    const cut=cutCandidate(a,used,f.role,synMap);if(cut)used.add(cut.c.id);
     let sim=null,baseR=null;
     if(cut){
       const sd=buildSimDeck(d.cards.filter(c=>c.id!==cut.c.id||c.qty>1));
@@ -1459,9 +1573,10 @@ function pct(v){return Math.round(v*100)+' %'}
 function delta(a,b,fmt,better='up'){const d=b-a;if(Math.abs(d)<0.005)return '<span class="help">±0</span>';const good=better==='up'?d>0:d<0;return `<span class="${good?'up':'down'}">${d>0?'+':'−'}${fmt(Math.abs(d))}</span>`}
 function whyLines(f){
   const a=recState.a,inf=f.inf,r=rolesOf(inf),out=[];
+  if(f.syn){f.syn.hits.slice(0,3).forEach(h=>{const show=h.partners.slice(0,5).map(n=>'<b>'+esc(n)+'</b>').join(', ');out.push(`${esc(h.l)} – ${h.role}: spielt zusammen mit ${show}${h.partners.length>5?` (+${h.partners.length-5} weitere)`:''}.`)})}
   if(f.role!=='synergy'&&TARGET[f.role]){const have=a.roles[f.role].length;out.push(`Füllt deine Lücke <b>${ROLE_DE[f.role]}</b>: aktuell ${have} von empfohlen ${TARGET[f.role]}+.`)}
   const syn=r.filter(k=>['recur','fill','tokens'].includes(k));
-  if(syn.length)out.push(`Synergie mit deinem Commander: ${syn.map(k=>ROLE_DE[k]).join(', ')}.`);
+  if(syn.length&&!f.syn)out.push(`Synergie mit deinem Commander: ${syn.map(k=>ROLE_DE[k]).join(', ')}.`);
   const other=r.filter(k=>TARGET[k]&&k!==f.role);if(other.length)out.push(`Zusätzlich: ${other.map(k=>ROLE_DE[k]).join(', ')}.`);
   if(inf.cmc<=2)out.push(`Günstig (Manawert ${inf.cmc}) – senkt deine Kurve (Ø ${a.avg.toFixed(2).replace('.',',')}).`);
   else if(inf.cmc>=5)out.push(`Teuer (Manawert ${inf.cmc}) – nur sinnvoll, wenn die Wirkung das Spiel entscheidet.`);
@@ -1472,7 +1587,8 @@ function whyLines(f){
 }
 function renderRec(){
   const b=recState.base;
-  $('#recList').innerHTML=`<div class="help">Basis deines Decks (2.000 Goldfish-Spiele, auf dem Zug): Ø ${dz(b.spent4)} Mana bis Zug 4 ausgegeben · Commander pünktlich in ${pct(b.cmdrOn)} der Spiele · Mana-Screw (unter 3 Länder in Zug 6) ${pct(b.screw)}.</div>`+recState.list.map((f,i)=>{
+  const th=recState.themes;
+  $('#recList').innerHTML=(th&&th.length?`<div class="note">Erkannte Deck-Themen: ${th.map(t=>`<b>${esc(t.l)}</b> (${t.eL.length} liefern, ${t.pL.length} profitieren)`).join(' · ')}. Die Karten unten sind nach Anzahl der Synergie-Partner in deinem Deck sortiert.</div>`:'')+`<div class="help">Basis deines Decks (2.000 Goldfish-Spiele, auf dem Zug): Ø ${dz(b.spent4)} Mana bis Zug 4 ausgegeben · Commander pünktlich in ${pct(b.cmdrOn)} der Spiele · Mana-Screw (unter 3 Länder in Zug 6) ${pct(b.screw)}.</div>`+recState.list.map((f,i)=>{
     const inf=f.inf,cut=f.cut,sim=f.sim;
     const simHTML=sim?`<div class="sim"><span class="hd">Simulation (2.000 Spiele)</span><span class="hd">vorher</span><span class="hd">nachher</span><span class="hd">Δ</span>
       <span>Ø Mana ausgegeben bis Zug 4</span><span>${dz(b.spent4)}</span><span>${dz(sim.spent4)}</span>${delta(b.spent4,sim.spent4,v=>dz(v,2))}
@@ -1483,7 +1599,7 @@ function renderRec(){
     return `<div class="rec">
       <div>${inf.img?`<img loading="lazy" src="${esc(inf.img)}" alt="${esc(inf.name)}">`:''}</div>
       <div style="display:grid;gap:8px;align-content:start">
-        <div class="flex" style="justify-content:space-between"><div><b style="font-size:17px">${esc(inf.name)}</b> ${manaHTML(inf.mana)}<div class="help">${esc(inf.type)} · Manawert ${inf.cmc} · ${eur(inf.eur)}</div></div><span class="bd alt">${esc(ROLE_DE[f.role]||f.role)}</span></div>
+        <div class="flex" style="justify-content:space-between"><div><b style="font-size:17px">${esc(inf.name)}</b> ${manaHTML(inf.mana)}<div class="help">${esc(inf.type)} · Manawert ${inf.cmc} · ${eur(inf.eur)}</div></div><span class="bd alt">${f.syn?'Synergie-Wert '+Math.round(f.syn.score):esc(ROLE_DE[f.role]||f.role)}</span></div>
         <div class="oracle" style="font-size:13.5px">${esc(inf.text)||'—'}</div>
         <ul class="why">${whyLines(f).map(l=>`<li>${l}</li>`).join('')}</ul>
         ${cut?`<div class="note"><b>REIN:</b> ${esc(inf.name)} → <b>RAUS:</b> ${esc(cut.inf.name)} (Manawert ${cut.inf.cmc}${cut.roles.length?', '+cut.roles.map(k=>ROLE_DE[k]).join('/'):', keine erkannte Rolle'}). Grund: ${cut.roles.some(k=>TARGET[k])?'Rolle ist ausreichend besetzt':'schwächste Karte nach Manawert und Rolle'}.</div>`:''}
