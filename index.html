@@ -218,6 +218,14 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
 .tips li.g{border-left-color:var(--ok)}.tips li.r{border-left-color:var(--bad)}
 .brk{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .brk b.n{font-family:Cinzel,serif;font-size:28px;color:var(--gold2);line-height:1}
+.cm{font-size:11px;font-weight:800;text-decoration:none;color:#9fc3ff;letter-spacing:.02em}
+.rec{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.rec img{width:100%;border-radius:10px;display:block}
+.rec .why{margin:0;padding-left:18px;font-size:14px;display:grid;gap:3px}
+.sim{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));gap:2px 10px;font-size:13px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-variant-numeric:tabular-nums}
+.sim .hd{color:var(--mute);font-size:12px}
+.up{color:var(--ok)}.down{color:var(--bad)}
+@media(max-width:700px){.rec{grid-template-columns:minmax(0,1fr)}.rec img{max-width:240px;margin:0 auto}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -280,6 +288,7 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
       </select>
       <button class="btn pri" id="btnImport">⇪ Deckliste importieren</button>
       <button class="btn" id="btnAdd">＋ Karte</button>
+      <button class="btn" id="btnRec">✦ Karten-Empfehlungen</button>
       <button class="btn" id="btnExport">🛒 Cardmarket Export</button>
       <button class="btn ghost" id="btnRefresh" title="Preise und Kartendaten für dieses Deck neu laden">↻ Preise</button>
       <button class="btn ghost" id="btnCopyList" title="Deckliste im Moxfield-/Archidekt-Format kopieren">⧉ Liste kopieren</button>
@@ -416,6 +425,24 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
 <div class="ov" id="ovCard"><div class="modal wide">
   <div class="mh"><h2 id="cdTitle">Karte</h2><button class="ib" data-close>✕</button></div>
   <div class="mb" id="cdBody"></div>
+</div></div>
+
+<div class="ov" id="ovRec"><div class="modal wide">
+  <div class="mh"><h2>Karten-Empfehlungen</h2><button class="ib" data-close>✕</button></div>
+  <div class="mb">
+    <div class="grid4" style="align-items:end">
+      <label class="fld"><span>Schwerpunkt</span><select id="recFocus">
+        <option value="auto">Automatisch: größte Schwachstellen</option>
+        <option value="ramp">Ramp / Mana</option><option value="draw">Kartenvorteil</option>
+        <option value="removal">Gezielte Entfernung</option><option value="wipe">Brettlöscher</option>
+        <option value="protect">Schutz</option><option value="synergy">Commander-Synergie</option></select></label>
+      <label class="fld"><span>Max. Preis pro Karte (€)</span><input id="recMax" type="number" min="0" step="0.5" value="5"></label>
+      <label class="fld"><span>Quelle</span><select id="recSrc"><option value="all">Alle legalen Karten (Scryfall)</option><option value="coll">Nur mein Kartenbestand</option></select></label>
+      <button class="btn pri" id="recGo">Empfehlungen suchen</button>
+    </div>
+    <div id="recInfo" class="note">Die App sucht Karten in der Farbidentität deines Commanders, die deine schwächsten Bereiche aus der Deck-Analyse stärken, sortiert nach Beliebtheit (EDHREC-Rang). Für jede Karte gibt es einen Austauschvorschlag und eine Goldfish-Simulation (2.000 Testspiele ohne Gegner).</div>
+    <div id="recList" style="display:grid;gap:12px"></div>
+  </div>
 </div></div>
 
 <div class="ov" id="ovExport"><div class="modal wide">
@@ -1039,6 +1066,7 @@ function rowHTML(r){
       <label title="Diese Karte habe ich schon"><input type="checkbox" data-act="owned" ${c.owned?'checked':''}> Hab ich</label>
       <label title="Nicht auf die Einkaufsliste"><input type="checkbox" data-act="nobuy" ${c.noBuy?'checked':''}> Nicht kaufen</label>
       <div class="qty"><button data-act="minus" aria-label="weniger">−</button><span>${c.qty}</span><button data-act="plus" aria-label="mehr">+</button></div>
+      <a class="ib cm" href="${esc(cmUrl(c))}" target="_blank" rel="noopener" title="Bei Cardmarket suchen">CM</a>
       <button class="ib" data-act="move" title="${c.board==='side'?'Ins Hauptdeck':'In die Wechselbank'}">${c.board==='side'?'⇡':'⇣'}</button>
       <button class="ib" data-act="del" title="Entfernen">✕</button>
     </div></div>`;
@@ -1264,6 +1292,221 @@ function saveCardForm(close){
   if(close){closeOv(f);toast('Gespeichert ✓')}else renderCard();
   if(pkey(c)!==oldKey||c.alt!==oldAlt)sync().then(()=>{if($('#ovCard').classList.contains('show'))renderCard()});
 }
+
+
+/* ================= Cardmarket-Links ================= */
+function cmUrl(c){
+  const p=(S.settings.mode==='luxus'?printInfo(c):null)||info(c.name);
+  return cmFor(p,c.name);
+}
+function cmFor(p,name){
+  if(p&&p.cm)return p.cm;
+  return 'https://www.cardmarket.com/de/Magic/Products/Search?searchString='+encodeURIComponent(((p&&p.name)||name).split(' // ')[0]);
+}
+
+/* ================= Empfehlungen ================= */
+const REC_Q={
+  ramp:'((t:artifact o:"{T}: Add" -t:creature) or (o:"search your library for" o:land o:"onto the battlefield" -t:land) or o:"create a Treasure") mv<=3',
+  draw:'(o:"draw a card" or o:"draw two" or o:"draw three" or o:"draw cards" or (o:"exile the top" o:"you may play")) -t:land',
+  removal:'(o:"destroy target" or o:"exile target" or o:"damage to any target" or o:"damage to target creature") -t:land mv<=4',
+  wipe:'(o:"destroy all" or o:"damage to each creature" or o:"exile all" or o:"all creatures get -")',
+  protect:'(o:"gain indestructible" or o:"gain hexproof" or o:"phase out" or o:"gain protection")'
+};
+const TARGET={ramp:10,draw:10,removal:8,wipe:2,protect:2};
+function synergyQuery(cmdrs){
+  const t=cmdrs.map(c=>c.text+' '+c.type).join(' ');const parts=[];
+  if(/graveyard/i.test(t))parts.push('o:"from your graveyard"','o:"leave your graveyard"','o:"leaves your graveyard"','o:mill');
+  if(/token/i.test(t))parts.push('(o:create o:token)');
+  const types=[...new Set((t.match(/\b(Spirit|Dragon|Goblin|Elf|Zombie|Vampire|Soldier|Knight|Angel|Wizard|Warrior|Human|Dinosaur|Cat|Merfolk|Artifact|Enchantment)s?\b/g)||[]).map(x=>x.replace(/s$/,'')))];
+  types.slice(0,2).forEach(ty=>parts.push(/Artifact|Enchantment/.test(ty)?'t:'+ty.toLowerCase():'t:'+ty.toLowerCase()));
+  if(/counter/i.test(t))parts.push('o:"+1/+1 counter"');
+  return parts.length?'('+parts.join(' or ')+')':'';
+}
+function weakRoles(a){
+  const out=[];
+  for(const k of ['removal','ramp','draw','protect','wipe']){const have=a.roles[k].length,tg=TARGET[k];if(have<tg)out.push([k,(tg-have)/tg])}
+  out.sort((x,y)=>y[1]-x[1]);
+  return out.map(x=>x[0]);
+}
+const ROLE_DE={ramp:'Ramp',draw:'Kartenvorteil',removal:'Entfernung',wipe:'Brettlöscher',protect:'Schutz',synergy:'Synergie',fill:'Friedhof füllen',recur:'Friedhof verlassen',tokens:'Spielsteine'};
+function rolesOf(inf){const x=(inf.text||'').replace(/\([^)]*\)/g,'');return Object.keys(ROLE).filter(k=>ROLE[k].t(x,inf.text||'',inf.type))}
+
+// Goldfish-Simulation
+function simCard(inf,qty){
+  const front=inf.type.split('//')[0];const land=/\bLand\b/.test(front);
+  const x=(inf.text||'');let prod=0;
+  if(!land){const m=x.match(/\{T\}(?:, [^:]*)?: Add ((?:\{[WUBRGC]\})+)/);if(m&&!/Creature/.test(front))prod=(m[1].match(/\{/g)||[]).length;
+    else if(ROLE.ramp.t(x,x,inf.type))prod=1;}
+  return {mv:inf.cmc||0,land,prod,roles:land?[]:rolesOf(inf)};
+}
+function buildSimDeck(cards){
+  const lib=[];let cmdr=null;
+  for(const c of cards){
+    if(c.board==='side')continue;
+    const inf=info(c.name);
+    const sc=inf?simCard(inf):(isBasic(c.name)?{mv:0,land:true,prod:0,roles:[]}:{mv:3,land:false,prod:0,roles:[]});
+    if(c.board==='cmdr'){cmdr=sc;continue}
+    for(let i=0;i<c.qty;i++)lib.push(sc);
+  }
+  return {lib,cmdr};
+}
+function simulate(deck,games=2000,role=null,seed=20261214){
+  let st=seed>>>0;const rnd=()=>{st=(st+0x6D2B79F5)>>>0;let t=st;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296};
+  const {lib,cmdr}=deck;let spent4=0,spent6=0,cmdrOn=0,roleBy4=0,screw=0,flood=0;
+  const cmdrTurn=cmdr?Math.max(1,Math.ceil(cmdr.mv)):0;
+  const arr=lib.slice();
+  for(let g=0;g<games;g++){
+    for(let i=arr.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}
+    let pos=7,hand=arr.slice(0,7);
+    const lands7=hand.filter(c=>c.land).length;
+    if(lands7<2||lands7>5){for(let i=arr.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}hand=arr.slice(0,7);pos=7;
+      // London-Mulligan: schlechteste Karte unten drunter
+      const l=hand.filter(c=>c.land).length;const idx=l>4?hand.findIndex(c=>c.land):hand.reduce((b,c,i)=>!c.land&&(b<0||c.mv>hand[b].mv)?i:b,-1);if(idx>=0)hand.splice(idx,1)}
+    let landsIn=0,rocks=0,total=0,cmdrCast=false,hadRole=false,played=0;
+    for(let t=1;t<=6;t++){
+      if(t>1)hand.push(arr[pos++]); // auf dem Zug: kein Ziehen in Zug 1
+      const li=hand.findIndex(c=>c.land);if(li>=0){hand.splice(li,1);landsIn++}
+      let mana=landsIn+rocks;
+      if(role&&t<=4&&hand.some(c=>c.roles.includes(role)))hadRole=true;
+      // Commander zuerst, wenn möglich
+      if(cmdr&&!cmdrCast&&mana>=cmdr.mv){mana-=cmdr.mv;total+=cmdr.mv;cmdrCast=true;if(t<=cmdrTurn)cmdrOn++}
+      // Ramp vor allem anderen, dann teuerste zuerst
+      let again=true;
+      while(again){again=false;
+        const cands=hand.map((c,i)=>[c,i]).filter(([c])=>!c.land&&c.mv<=mana).sort((a,b)=>(b[0].prod>0)-(a[0].prod>0)||b[0].mv-a[0].mv);
+        if(cands.length){const [c,i]=cands[0];hand.splice(i,1);mana-=c.mv;total+=c.mv;rocks+=c.prod;played++;again=true}
+      }
+      if(t===4)spent4+=total;
+      if(t===6)spent6+=total;
+    }
+    if(landsIn<3)screw++;
+    if(landsIn>=6&&played<4)flood++;
+    if(hadRole)roleBy4++;
+  }
+  return {spent4:spent4/games,spent6:spent6/games,cmdrOn:cmdrOn/games,roleBy4:roleBy4/games,screw:screw/games,flood:flood/games};
+}
+function cutCandidate(analysis,exclude,role){
+  const d=D();let best=null,bs=-1e9;
+  for(const c of d.cards){
+    if(c.board!=='main'||isBasic(c.name)||exclude.has(c.id))continue;
+    const inf=info(c.name);if(!inf)continue;
+    if(/\bLand\b/.test(inf.type.split('//')[0]))continue;
+    const r=rolesOf(inf);
+    // Rollen, die knapp sind, schützen; Synergie-Rollen schützen
+    let sc=inf.cmc*1.2;
+    r.forEach(k=>{if(TARGET[k]){const have=analysis.roles[k].length;sc-=have<=TARGET[k]?4:1}else sc-=1.2});
+    if(!r.length)sc+=2;
+    if(role&&r.includes(role))sc-=3;
+    if(sc>bs){bs=sc;best={c,inf,roles:r}}
+  }
+  return best;
+}
+let recState={list:[],a:null,base:null};
+async function runRec(){
+  const d=D();const cmdrs=d.cards.filter(c=>c.board==='cmdr').map(c=>info(c.name)).filter(Boolean);
+  const box=$('#recList');
+  if(!cmdrs.length){box.innerHTML='<div class="empty"><h3>Kein Commander</h3><p>Markiere zuerst deinen Commander (Karte öffnen → Bereich „Commander“) und warte, bis die Kartendaten geladen sind.</p></div>';return}
+  const a=analyze();recState.a=a;
+  const ci=[...new Set(cmdrs.flatMap(c=>c.ci))].join('').toLowerCase()||'c';
+  const max=num($('#recMax').value);
+  let focus=$('#recFocus').value;
+  const weak=weakRoles(a);
+  const focusList=focus==='auto'?[...weak.slice(0,2),'synergy']:[focus];
+  const inDeck=new Set(d.cards.map(c=>ak(c.name)));
+  box.innerHTML='<div class="help">Suche passende Karten …</div>';
+  const found=[];const seen=new Set();
+  if($('#recSrc').value==='coll'){
+    // Nur Bestand: lokal klassifizieren
+    const syn=synergyQuery(cmdrs);
+    for(const e of S.collection){
+      const inf=info(e.name);if(!inf||inDeck.has(ak(e.name))||seen.has(norm(inf.name)))continue;
+      if(inf.ci.some(x=>!ci.toUpperCase().includes(x)))continue;
+      if(/\bLand\b/.test(inf.type.split('//')[0])||inf.legal&&inf.legal!=='legal')continue;
+      const r=rolesOf(inf);let role=focusList.find(f=>f==='synergy'?(r.includes('recur')||r.includes('tokens')||r.includes('fill')):r.includes(f));
+      if(!role)continue;seen.add(norm(inf.name));found.push({inf,role});
+    }
+    found.sort((x,y)=>focusList.indexOf(x.role)-focusList.indexOf(y.role)||x.inf.cmc-y.inf.cmc);
+  }else{
+    for(const f of focusList){
+      const q=f==='synergy'?synergyQuery(cmdrs):REC_Q[f];if(!q)continue;
+      const full=`${q} id<=${ci} f:commander game:paper -t:land${max!=null&&max>0?' eur<='+max:''}`;
+      let r=null;try{r=await sf('/cards/search?order=edhrec&unique=cards&q='+encodeURIComponent(full))}catch(e){box.innerHTML='<div class="note">Scryfall nicht erreichbar: '+esc(e.message)+'</div>';return}
+      let n=0;
+      for(const c of (r&&r.data)||[]){const s=summ(c);if(inDeck.has(norm(s.name))||seen.has(norm(s.name)))continue;if(!C.cards[norm(s.name)])storeCard(s);seen.add(norm(s.name));const rr=rolesOf(s);const role=f==='synergy'||rr.includes(f)?f:(focusList.find(x=>rr.includes(x))||rr.find(x=>TARGET[x])||f);found.push({inf:s,role});if(++n>=(focusList.length>1?4:8))break}
+    }
+    saveCache();
+  }
+  if(!found.length){box.innerHTML='<div class="empty"><h3>Nichts gefunden</h3><p>Preisgrenze erhöhen oder anderen Schwerpunkt wählen.</p></div>';return}
+  // Austauschvorschläge + Simulation
+  const baseDeck=buildSimDeck(d.cards);const base=simulate(baseDeck);recState.base=base;
+  const used=new Set();
+  recState.list=found.slice(0,12).map(f=>{
+    const cut=cutCandidate(a,used,f.role);if(cut)used.add(cut.c.id);
+    let sim=null,baseR=null;
+    if(cut){
+      const sd=buildSimDeck(d.cards.filter(c=>c.id!==cut.c.id||c.qty>1));
+      if(cut.c.qty>1){const i=sd.lib.findIndex(x=>x.mv===cut.inf.cmc);if(i>=0)sd.lib.splice(i,1)}
+      sd.lib.push(simCard(f.inf));
+      const role=f.role==='synergy'?null:f.role;
+      sim=simulate(sd,undefined,role);baseR=role?simulate(baseDeck,undefined,role):null;
+    }
+    return {...f,cut,sim,baseR};
+  });
+  renderRec();
+}
+function dz(v,n=1){return v.toFixed(n).replace('.',',')}
+function pct(v){return Math.round(v*100)+' %'}
+function delta(a,b,fmt,better='up'){const d=b-a;if(Math.abs(d)<0.005)return '<span class="help">±0</span>';const good=better==='up'?d>0:d<0;return `<span class="${good?'up':'down'}">${d>0?'+':'−'}${fmt(Math.abs(d))}</span>`}
+function whyLines(f){
+  const a=recState.a,inf=f.inf,r=rolesOf(inf),out=[];
+  if(f.role!=='synergy'&&TARGET[f.role]){const have=a.roles[f.role].length;out.push(`Füllt deine Lücke <b>${ROLE_DE[f.role]}</b>: aktuell ${have} von empfohlen ${TARGET[f.role]}+.`)}
+  const syn=r.filter(k=>['recur','fill','tokens'].includes(k));
+  if(syn.length)out.push(`Synergie mit deinem Commander: ${syn.map(k=>ROLE_DE[k]).join(', ')}.`);
+  const other=r.filter(k=>TARGET[k]&&k!==f.role);if(other.length)out.push(`Zusätzlich: ${other.map(k=>ROLE_DE[k]).join(', ')}.`);
+  if(inf.cmc<=2)out.push(`Günstig (Manawert ${inf.cmc}) – senkt deine Kurve (Ø ${a.avg.toFixed(2).replace('.',',')}).`);
+  else if(inf.cmc>=5)out.push(`Teuer (Manawert ${inf.cmc}) – nur sinnvoll, wenn die Wirkung das Spiel entscheidet.`);
+  if(/\bInstant\b|Flash/.test(inf.type+' '+inf.text))out.push('Spontan spielbar – du kannst im Zug des Gegners reagieren.');
+  const owned=S.collection.some(e=>ak(e.name)===norm(inf.name));
+  if(owned)out.push('<b>Hast du schon im Bestand</b> – Tausch kostet 0 €.');
+  return out;
+}
+function renderRec(){
+  const b=recState.base;
+  $('#recList').innerHTML=`<div class="help">Basis deines Decks (2.000 Goldfish-Spiele, auf dem Zug): Ø ${dz(b.spent4)} Mana bis Zug 4 ausgegeben · Commander pünktlich in ${pct(b.cmdrOn)} der Spiele · Mana-Screw (unter 3 Länder in Zug 6) ${pct(b.screw)}.</div>`+recState.list.map((f,i)=>{
+    const inf=f.inf,cut=f.cut,sim=f.sim;
+    const simHTML=sim?`<div class="sim"><span class="hd">Simulation (2.000 Spiele)</span><span class="hd">vorher</span><span class="hd">nachher</span><span class="hd">Δ</span>
+      <span>Ø Mana ausgegeben bis Zug 4</span><span>${dz(b.spent4)}</span><span>${dz(sim.spent4)}</span>${delta(b.spent4,sim.spent4,v=>dz(v,2))}
+      <span>Ø Mana ausgegeben bis Zug 6</span><span>${dz(b.spent6)}</span><span>${dz(sim.spent6)}</span>${delta(b.spent6,sim.spent6,v=>dz(v,2))}
+      <span>Commander pünktlich gespielt</span><span>${pct(b.cmdrOn)}</span><span>${pct(sim.cmdrOn)}</span>${delta(b.cmdrOn,sim.cmdrOn,v=>Math.round(v*100)+' %-P.')}
+      ${f.baseR?`<span>${esc(ROLE_DE[f.role])} bis Zug 4 auf der Hand</span><span>${pct(f.baseR.roleBy4)}</span><span>${pct(sim.roleBy4)}</span>${delta(f.baseR.roleBy4,sim.roleBy4,v=>Math.round(v*100)+' %-P.')}`:''}
+    </div>`:'';
+    return `<div class="rec">
+      <div>${inf.img?`<img loading="lazy" src="${esc(inf.img)}" alt="${esc(inf.name)}">`:''}</div>
+      <div style="display:grid;gap:8px;align-content:start">
+        <div class="flex" style="justify-content:space-between"><div><b style="font-size:17px">${esc(inf.name)}</b> ${manaHTML(inf.mana)}<div class="help">${esc(inf.type)} · Manawert ${inf.cmc} · ${eur(inf.eur)}</div></div><span class="bd alt">${esc(ROLE_DE[f.role]||f.role)}</span></div>
+        <div class="oracle" style="font-size:13.5px">${esc(inf.text)||'—'}</div>
+        <ul class="why">${whyLines(f).map(l=>`<li>${l}</li>`).join('')}</ul>
+        ${cut?`<div class="note"><b>REIN:</b> ${esc(inf.name)} → <b>RAUS:</b> ${esc(cut.inf.name)} (Manawert ${cut.inf.cmc}${cut.roles.length?', '+cut.roles.map(k=>ROLE_DE[k]).join('/'):', keine erkannte Rolle'}). Grund: ${cut.roles.some(k=>TARGET[k])?'Rolle ist ausreichend besetzt':'schwächste Karte nach Manawert und Rolle'}.</div>`:''}
+        ${simHTML}
+        <div class="flex">
+          <a class="btn sm" href="${esc(cmFor(inf,inf.name))}" target="_blank" rel="noopener">Bei Cardmarket suchen ↗</a>
+          <a class="btn sm ghost" href="${esc(inf.uri||'https://scryfall.com/search?q='+encodeURIComponent('!"'+inf.name+'"'))}" target="_blank" rel="noopener">Scryfall ↗</a>
+          <span style="flex:1"></span>
+          ${cut?`<button class="btn sm pri" data-swap="${i}">Tausch übernehmen</button>`:''}
+          <button class="btn sm" data-addside="${i}">In Wechselbank</button>
+        </div>
+      </div></div>`}).join('')+`<div class="help" style="font-size:12px">Grenzen: Die Rollen erkennt die App automatisch aus dem Regeltext. Die Goldfish-Simulation spielt ohne Gegner und bildet nur Mana, Kurve und Kartenzugang ab, nicht Interaktion oder Kombos. Empfehlungen sind regelbasiert, keine KI. Das letzte Wort hast du.</div>`;
+  $$('#recList [data-swap]').forEach(btn=>btn.addEventListener('click',async()=>{
+    const f=recState.list[+btn.dataset.swap];const d=D();
+    if(!await ask('Tausch übernehmen?',`REIN: ${f.inf.name} → RAUS: ${f.cut.inf.name}. Die rausgenommene Karte wandert in die Wechselbank.`,'Tauschen'))return;
+    const c=d.cards.find(x=>x.id===f.cut.c.id);if(c){if(c.qty>1){c.qty--;addCards(d,[{name:c.name,qty:1,board:'side',set:c.set,cn:c.cn,finish:c.finish}])}else c.board='side'}
+    addCards(d,[{name:f.inf.name,qty:1,board:'main',set:'',cn:'',finish:'nonfoil'}]);
+    save();render();sync();toast(`Getauscht: ${f.inf.name} rein, ${f.cut.inf.name} in die Wechselbank`);btn.disabled=true;btn.textContent='Übernommen ✓';
+  }));
+  $$('#recList [data-addside]').forEach(btn=>btn.addEventListener('click',()=>{const f=recState.list[+btn.dataset.addside];addCards(D(),[{name:f.inf.name,qty:1,board:'side',set:'',cn:'',finish:'nonfoil'}]);save();render();toast(`${f.inf.name} in die Wechselbank gelegt`);btn.disabled=true}));
+}
+$('#btnRec').addEventListener('click',()=>{$('#recMax').value=Math.max(1,S.settings.threshold);openOv('#ovRec')});
+$('#recGo').addEventListener('click',()=>{runRec().catch(e=>{$('#recList').innerHTML='<div class="note">Fehler: '+esc(e.message)+'</div>'})});
 
 /* ================= Cardmarket-Export ================= */
 function buildExport(){

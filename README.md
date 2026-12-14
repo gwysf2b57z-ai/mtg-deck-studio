@@ -5,6 +5,7 @@ Single-File-Web-App (eine HTML-Datei, kein Build, kein Backend) zum Planen von M
 - Deck-Import (Moxfield, Archidekt, ManaBox, `1x Kartenname`), Kartenbestand mit CSV-Import
 - Live-Kartendaten und EUR-Preise über die Scryfall-API (mit Rate-Limit und Cache)
 - Optik-Luxus- vs. Smart-Budget-Modus, Cardmarket-Shopping-Wizard-Export
+- Karten-Empfehlungen mit REIN/RAUS-Vorschlag und Goldfish-Simulation, Cardmarket-Suchbutton je Karte
 - Deck-Analyse: Manakurve, Länder (Karsten-Formel), Ramp, Kartenvorteil, Entfernung, Brettlöscher, Bracket-Schätzung
 - Speicherung im Browser (localStorage), JSON-Export/-Import
 
