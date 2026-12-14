@@ -239,6 +239,7 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
       </div>
       <div class="deckpick">
         <select id="deckSel" aria-label="Aktives Deck"></select>
+        <select id="deckFmt" aria-label="Format des Decks" title="Format des aktiven Decks"></select>
         <button class="btn sm" id="deckNew" title="Neues Deck">＋ Neu</button>
         <button class="btn sm ghost" id="deckRen" title="Deck umbenennen">Umbenennen</button>
         <button class="btn sm ghost" id="deckDup" title="Deck duplizieren">Duplizieren</button>
@@ -472,12 +473,13 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
   <div class="mh"><h2>Deck aus Sammlung bauen</h2><button class="ib" data-close>✕</button></div>
   <div class="mb">
     <div class="grid4" style="align-items:end">
-      <label class="fld"><span>Commander</span><select id="bdCmdr"><option value="auto">Automatisch: beste 3 finden</option></select></label>
+      <label class="fld"><span>Format</span><select id="bdFmt"></select></label>
+      <label class="fld" id="bdCmdrWrap"><span>Commander</span><select id="bdCmdr"><option value="auto">Automatisch: beste 3 finden</option></select></label>
       <label class="fld"><span>Karten aus bestehenden Decks</span><select id="bdExcl"><option value="incl">mitverwenden</option><option value="excl">ausschließen</option></select></label>
-      <label class="fld"><span>Kurz-Simulation</span><select id="bdSim"><option value="1">an (300 Partien, Bracket 2–3)</option><option value="0">aus (schneller)</option></select></label>
+      <label class="fld" id="bdSimWrap"><span>Kurz-Simulation</span><select id="bdSim"><option value="1">an (300 Partien, Bracket 2–3)</option><option value="0">aus (schneller)</option></select></label>
       <button class="btn pri" id="bdGo">Decks bauen</button>
     </div>
-    <div class="note">Gebaut wird nur aus deinem Bestand: 1 Commander, Nichtland-Karten nach Rollen (Ramp, Kartenvorteil, Entfernung, Brettlöscher, Schutz) und Synergie mit den Themen des Commanders, Länder aus deinem Bestand, Rest Standardländer. Reicht die Sammlung nicht für ein gutes Deck, steht das ehrlich dabei.</div>
+    <div class="note">Gebaut wird nur aus deinem Bestand. Commander: 1 Commander, Nichtland-Karten nach Rollen (Ramp, Kartenvorteil, Entfernung, Brettlöscher, Schutz) und Synergie mit den Themen des Commanders, Länder aus deinem Bestand, Rest Standardländer. 60-Karten-Formate: beste Ein- und Zweifarb-Kombinationen mit bis zu 4 Kopien, legal im gewählten Format. Reicht die Sammlung nicht für ein gutes Deck, steht das ehrlich dabei.</div>
     <div id="bdOut" style="display:grid;gap:14px"></div>
   </div>
 </div></div>
@@ -534,7 +536,7 @@ function fixState(s){
   const out={app:'mtg-deck-studio',v:1,settings:Object.assign({},d.settings,s.settings||{}),decks:[],active:s.active,collection:[]};
   out.settings.threshold=num(out.settings.threshold)??5;
   if(!['luxus','budget'].includes(out.settings.mode))out.settings.mode='luxus';
-  for(const dk of (Array.isArray(s.decks)?s.decks:[])){out.decks.push({id:dk.id||uid(),name:dk.name||'Deck',created:dk.created||Date.now(),preset:dk.preset||'',booked:dk.booked||0,cards:(dk.cards||[]).filter(c=>c&&c.name).map(fixCard)})}
+  for(const dk of (Array.isArray(s.decks)?s.decks:[])){out.decks.push({id:dk.id||uid(),name:dk.name||'Deck',created:dk.created||Date.now(),preset:dk.preset||'',booked:dk.booked||0,format:dk.format||'commander',cards:(dk.cards||[]).filter(c=>c&&c.name).map(fixCard)})}
   if(!out.decks.length)out.decks=d.decks;
   if(!out.decks.some(x=>x.id===out.active))out.active=out.decks[0].id;
   out.collection=(Array.isArray(s.collection)?s.collection:[]).filter(e=>e&&e.name).map(e=>({id:e.id||uid(),name:String(e.name).trim(),qty:Math.max(1,parseInt(e.qty)||1),set:(e.set||'').toLowerCase(),cn:String(e.cn||''),finish:e.finish||'nonfoil',src:e.src||''}));
@@ -703,7 +705,7 @@ function summ(c){
     ci:c.color_identity||[],img:img.normal||'',small:img.small||'',set:c.set,setName:c.set_name,cn:c.collector_number,
     eur:num(c.prices&&c.prices.eur),foil:num(c.prices&&c.prices.eur_foil),finishes:c.finishes||[],
     fx:[...(c.frame_effects||[]),c.border_color==='borderless'?'borderless':'',c.full_art?'fullart':'',c.promo?'promo':''].filter(Boolean),
-    cm:(c.purchase_uris&&c.purchase_uris.cardmarket)||'',uri:c.scryfall_uri||'',legal:c.legalities?c.legalities.commander:'',rarity:c.rarity||'',
+    cm:(c.purchase_uris&&c.purchase_uris.cardmarket)||'',uri:c.scryfall_uri||'',legal:c.legalities?c.legalities.commander:'',legs:c.legalities?{standard:c.legalities.standard,pioneer:c.legalities.pioneer,modern:c.legalities.modern,pauper:c.legalities.pauper,legacy:c.legalities.legacy,commander:c.legalities.commander}:null,rarity:c.rarity||'',
     front:f[0]&&f[0].name||'',loyalty:num(c.loyalty),pow:num(c.power!=null?c.power:(f[0]&&f[0].power)),tough:num(c.toughness!=null?c.toughness:(f[0]&&f[0].toughness)),kw:c.keywords||[],lang:c.lang||'en',printed:c.printed_name||''};
 }
 const fresh=e=>e&&Date.now()-e.t<TTL;
@@ -851,7 +853,7 @@ function compute(){
   const deck=D(),ci=collIndex(),thr=S.settings.mode==='budget'?S.settings.threshold:Infinity;
   const cmdrs=deck.cards.filter(c=>c.board==='cmdr');
   let cmdrCI=null;
-  if(cmdrs.length&&cmdrs.every(c=>info(c.name))){cmdrCI=new Set();cmdrs.forEach(c=>info(c.name).ci.forEach(x=>cmdrCI.add(x)))}
+  if(cmdrs.length&&(deck.format||'commander')==='commander'&&cmdrs.every(c=>info(c.name))){cmdrCI=new Set();cmdrs.forEach(c=>info(c.name).ci.forEach(x=>cmdrCI.add(x)))}
   const nameCount=new Map();
   deck.cards.filter(c=>c.board!=='side').forEach(c=>{const k=ak(c.name);nameCount.set(k,(nameCount.get(k)||0)+c.qty)});
   const used=new Map(),alloc=new Map(); // Bestand wird über das Deck verteilt: erst Hauptdeck ohne Wunsch-Edition, dann Rest
@@ -868,9 +870,11 @@ function compute(){
     const missQ=c.noBuy?0:c.qty-ownedQ;
     const pr=priceOf(c);
     const warn=[];
-    if(c.board!=='side'&&!isBasic(c.name)&&nameCount.get(k)>1)warn.push(['dup','Doppelt']);
+    const fmt=deck.format||'commander';
+    if(c.board!=='side'&&!isBasic(c.name)&&nameCount.get(k)>(fmt==='commander'?1:4)&&!/any number of cards named/i.test(inf?inf.text:''))warn.push(['dup',fmt==='commander'?'Doppelt':'Mehr als 4']);
     if(cmdrCI&&inf&&c.board!=='cmdr'&&inf.ci.some(x=>!cmdrCI.has(x)))warn.push(['ci','Farbidentität']);
-    if(inf&&inf.legal&&inf.legal!=='legal'&&c.board!=='side')warn.push(['leg',inf.legal==='banned'?'Gebannt':'Nicht legal']);
+    const lg=fmt==='casual'?'legal':fmt==='commander'?inf&&inf.legal:inf&&inf.legs&&inf.legs[fmt];
+    if(inf&&lg&&lg!=='legal'&&!(lg==='restricted'&&c.qty===1)&&c.board!=='side')warn.push(['leg',lg==='banned'?'Gebannt':'Nicht legal ('+(FMT_DE[fmt]||fmt)+')']);
     return {c,inf,k,ownedQ,fromColl,missQ,pr,exp:pr.unit!=null&&pr.unit>thr&&!pr.alt,warn,cat:catOf(c,inf)};
   });
   const deckRows=rows.filter(r=>r.c.board!=='side');
@@ -1016,6 +1020,7 @@ function renderNow(){
   if($('#ovExport').classList.contains('show'))renderExport();
 }
 function renderHeader(){
+  const df=D().format||'commander';$('#deckFmt').innerHTML=Object.entries(FMT_DE).map(([k,l])=>`<option value="${k}"${k===df?' selected':''}>${l}</option>`).join('');
   $('#deckSel').innerHTML=S.decks.map(d=>`<option value="${esc(d.id)}"${d.id===S.active?' selected':''}>${esc(d.name)} (${d.cards.filter(c=>c.board!=='side').reduce((a,c)=>a+c.qty,0)})</option>`).join('');
   $('#mLux').classList.toggle('on',S.settings.mode==='luxus');
   $('#mBud').classList.toggle('on',S.settings.mode==='budget');
@@ -1026,13 +1031,13 @@ function renderHeader(){
 }
 function renderDeck(){
   const {rows,st}=compute();const deck=D();
-  const pct=Math.min(100,st.total);
+  const goal=(deck.format||'commander')==='commander'?100:60;const pct=Math.min(100,st.total/goal*100);
   const maxC=Math.max(1,...st.curve);
   const typeOrder=['cmdr','crea','spell','artench','other','land'].concat(st.types.unk?['unk']:[]);
   const maxT=Math.max(1,...typeOrder.map(t=>st.types[t]||0));
   const modeTxt=S.settings.mode==='luxus'?'Wunsch-Editionen & Foils':'günstigste Drucke & Alternativen';
   $('#dash').innerHTML=`
-   <div class="tile gold"><div class="k">Karten im Deck</div><div class="v">${st.total}<span style="font-size:15px;color:var(--mute)">/100</span></div><div class="prog"><i style="width:${pct}%"></i></div><div class="s">${st.total===100?'Komplett ✓':st.total>100?(st.total-100)+' zu viel':(100-st.total)+' fehlen'} · Wechselbank ${st.side}</div></div>
+   <div class="tile gold"><div class="k">Karten im Deck</div><div class="v">${st.total}<span style="font-size:15px;color:var(--mute)">/${goal}</span></div><div class="prog"><i style="width:${pct}%"></i></div><div class="s">${FMT_DE[deck.format||'commander']} · ${st.total===goal?'Komplett ✓':st.total>goal?(goal==60?'mehr als ':'')+(st.total-goal)+' zu viel':(goal-st.total)+' fehlen'} · Wechselbank ${st.side}</div></div>
    <div class="tile ok"><div class="k">Im Bestand</div><div class="v">${st.owned}</div><div class="s">${st.total?Math.round(st.owned/st.total*100):0}% vorhanden</div></div>
    <div class="tile warn"><div class="k">Noch zu kaufen</div><div class="v">${st.miss}</div><div class="s">Karten (inkl. Länder)</div></div>
    <div class="tile gold"><div class="k">Preis: nur fehlende</div><div class="v">${eur(st.priceMiss)}</div><div class="s">${esc(modeTxt)}</div></div>
@@ -1187,6 +1192,7 @@ $('#mBud').addEventListener('click',()=>{S.settings.mode='budget';save();render(
 $('#thr').addEventListener('input',e=>{const v=num(e.target.value);if(v!=null&&v>=0){S.settings.threshold=v;save();render()}});
 
 /* Decks verwalten */
+$('#deckFmt').addEventListener('change',e=>{D().format=e.target.value;save();render()});
 $('#deckSel').addEventListener('change',e=>{S.active=e.target.value;view.cat='all';save();render();sync()});
 $('#deckNew').addEventListener('click',async()=>{const n=await dialog({title:'Neues Deck',text:'Wie soll das Deck heißen?',input:'Deckname',value:'Neues Deck',ok:'Anlegen'});if(!n)return;const d=newDeck(n);S.decks.push(d);S.active=d.id;save();render()});
 $('#deckRen').addEventListener('click',async()=>{const d=D();const n=await dialog({title:'Deck umbenennen',input:'Deckname',value:d.name,ok:'Speichern'});if(!n)return;d.name=n;save();render()});
@@ -1836,6 +1842,95 @@ $('#simGo').addEventListener('click',()=>{const b=$('#simGo');b.disabled=true;b.
 
 
 /* ================= Deck aus Sammlung bauen ================= */
+
+/* ---------- 60-Karten-Formate ---------- */
+const FMT_DE={commander:'Commander (100)',standard:'Standard (60)',pioneer:'Pioneer (60)',modern:'Modern (60)',pauper:'Pauper (60)',legacy:'Legacy (60)',casual:'Casual (60, alles erlaubt)'};
+function legalIn(inf,fmt){if(fmt==='casual')return true;if(fmt==='commander')return !inf.legal||inf.legal==='legal';if(!inf.legs)return null;const v=inf.legs[fmt];return v==='legal'||v==='restricted'}
+function collQtyMap(excl){const used=new Set();if(excl)S.decks.forEach(d=>d.cards.forEach(c=>used.add(ak(c.name))));const m=new Map();for(const e of S.collection){const inf=info(e.name);if(!inf||used.has(norm(inf.name)))continue;const k=norm(inf.name);const o=m.get(k)||{inf,q:0};o.q+=e.qty;m.set(k,o)}return m}
+const COMBOS=['W','U','B','R','G','WU','WB','WR','WG','UB','UR','UG','BR','BG','RG'];
+function build60(colors,qmap,fmt){
+  const cols=colors.split('');
+  const ok=x=>legalIn(x.inf,fmt)===true&&x.inf.ci.every(c=>cols.includes(c))&&!isBasic(x.inf.name);
+  const all=[...qmap.values()].filter(ok);
+  const lands=all.filter(x=>/\bLand\b/.test(x.inf.type.split('//')[0]));
+  const spells=all.filter(x=>!/\bLand\b/.test(x.inf.type.split('//')[0])&&!/Planeswalker/.test(x.inf.type)||/Planeswalker/.test(x.inf.type)&&!/\bLand\b/.test(x.inf.type));
+  // Farben müssen wirklich genutzt werden
+  if(cols.length>1&&cols.some(c=>!spells.some(x=>x.inf.ci.includes(c))))return null;
+  const mk=(name,qty)=>({id:uid(),name,qty,board:'main',set:'',cn:'',finish:'nonfoil',alt:'',owned:false,noBuy:false,note:'',orig:''});
+  const probe=spells.map(x=>mk(x.inf.name,1));
+  const themes=deckThemes(probe);
+  const sc=spells.map(x=>{const sy=scoreSynergy(x.inf,themes,[]);const r=rolesOf(x.inf);
+    const creaB=/Creature/.test(x.inf.type)?2:0;
+    return {...x,syn:sy.score,hits:sy.hits,roles:r,val:sy.score+creaB+(r.includes('removal')?4:0)+(r.includes('draw')?2:0)+(x.inf.cmc<=2?3:x.inf.cmc>=5?-4:0)+(x.inf.cmc>=6?-4:0)+Math.min(x.q,4)*0.8}}).sort((a,b)=>b.val-a.val);
+  const target=36;let n=0;const chosen=[];let hi=0,mid=0;
+  // zuerst Entfernung sichern
+  const take=(x,max)=>{if(n>=target)return;let q=Math.min(x.q,max,target-n);if(x.inf.cmc>=5)q=Math.min(q,6-hi);if(x.inf.cmc>=4)q=Math.min(q,12-mid);if(q<=0)return;chosen.push({...x,take:q});n+=q;if(x.inf.cmc>=5)hi+=q;if(x.inf.cmc>=4)mid+=q};
+  sc.filter(x=>x.roles.includes('removal')).slice(0,3).forEach(x=>take(x,4));
+  for(const x of sc){if(n>=target)break;if(chosen.some(y=>y.inf.name===x.inf.name))continue;take(x,x.val>=sc[Math.min(8,sc.length-1)].val?4:x.val>0?3:2)}
+  const avg=n?chosen.reduce((a,x)=>a+x.inf.cmc*x.take,0)/n:2.5;
+  let landN=avg>3.2?25:avg<2.3?22:24;
+  if(n<target)landN=Math.min(26,landN+Math.min(2,target-n));
+  const nb=[];let nbN=0;for(const l of lands){if(nbN>=Math.round(landN*0.4))break;const q=Math.min(l.q,4,Math.round(landN*0.4)-nbN);nb.push({...l,take:q});nbN+=q}
+  const basicsN=landN-nbN;
+  const pips={};cols.forEach(c=>pips[c]=0);chosen.forEach(x=>(x.inf.mana.match(/\{[^}]+\}/g)||[]).forEach(m=>{for(const c of cols)if(m.includes(c))pips[c]+=x.take}));
+  const ptot=cols.reduce((a,c)=>a+(pips[c]||1),0);let left=basicsN;const BN={W:'Plains',U:'Island',B:'Swamp',R:'Mountain',G:'Forest'};const basics=[];
+  cols.forEach((c,i)=>{const q=i===cols.length-1?left:Math.round(basicsN*(pips[c]||1)/ptot);left-=q;if(q>0)basics.push({name:BN[c],qty:q})});
+  const cards=[...chosen.map(x=>mk(x.inf.name,x.take)),...nb.map(x=>mk(x.inf.name,x.take)),...basics.map(b=>mk(b.name,b.qty))];
+  const total=cards.reduce((a,c)=>a+c.qty,0);
+  return {colors,cards,chosen,themes,total,spellsN:n,landN,nbN,basicsN,poolSize:spells.length,missing:Math.max(0,60-total)};
+}
+function goldfish60(cards,N=500){
+  const lib0=[];for(const c of cards){const mc=matchCard(c,info(c.name));for(let i=0;i<c.qty;i++)lib0.push(mc)}
+  const R=rng(99);let killSum=0,kills=0,spent4=0;
+  for(let g=0;g<N;g++){const lib=lib0.slice();for(let i=lib.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[lib[i],lib[j]]=[lib[j],lib[i]]}
+    const hand=lib.splice(0,7);let lands=0,rocks=0,board=0,dmg=0,spent=0,kt=0;
+    for(let t=1;t<=12;t++){if(t>1&&lib.length)hand.push(lib.shift());const li=hand.findIndex(c=>c.land);if(li>=0){hand.splice(li,1);lands++}
+      dmg+=board;if(dmg>=20&&!kt){kt=t;break}
+      let mana=lands+rocks,again=true;while(again){again=false;const c=hand.map((c,i)=>[c,i]).filter(([c])=>!c.land&&c.mv<=mana).sort((a,b)=>(b[0].prod>0)-(a[0].prod>0)||b[0].mv-a[0].mv)[0];if(c){hand.splice(c[1],1);mana-=c[0].mv;spent+=c[0].mv;rocks+=c[0].prod;if(c[0].crea)board+=c[0].pow;if(c[0].tokMake)board+=c[0].tokMake;if(c[0].roles.includes('removal'))dmg+=1.5;again=true}}
+      if(t===4)spent4+=spent}
+    if(kt){killSum+=kt;kills++}}
+  return {kill:kills?killSum/kills:null,killRate:kills/N,spent4:spent4/N};
+}
+function rate60(b){
+  const a=analyze(b.cards);const n=k=>a.roles[k].length;
+  const synAvg=b.chosen.length?b.chosen.reduce((s,x)=>s+x.syn*x.take,0)/Math.max(1,b.spellsN):0;
+  const synPct=Math.round(Math.min(100,synAvg*3));
+  const g=goldfish60(b.cards);
+  const lights=[['Entfernung',n('removal'),6,3],['Kartenvorteil',n('draw'),4,2],['Kreaturen',a.creatures,14,9]].map(([l,v,gd,y])=>({l,v,c:v>=gd?'g':v>=y?'y':'r'}));
+  const speed=g.kill?Math.max(0,(11-g.kill)*12):0;
+  const score=Math.round(synPct*0.35+lights.reduce((s,x)=>s+(x.c==='g'?12:x.c==='y'?6:0),0)+speed*0.4-Math.max(0,a.avg-3)*15-b.missing*2);
+  return {a,synPct,lights,g,score};
+}
+function runBuild60(fmt){
+  const qmap=collQtyMap($('#bdExcl').value==='excl');const out=$('#bdOut');
+  const noLegs=[...qmap.values()].filter(x=>fmt!=='casual'&&!x.inf.legs).length;
+  if(noLegs>qmap.size*0.3){
+    [...qmap.values()].forEach(x=>{if(!x.inf.legs){const e=C.cards[norm(x.inf.name)];if(e)e.t=0}});sync();
+    out.innerHTML=`<div class="note">Für ${noLegs} Karten fehlen noch die Legalitätsdaten für ${esc(FMT_DE[fmt])}. Ich lade sie gerade von Scryfall nach – bitte in ca. 10 Sekunden noch einmal „Decks bauen“ klicken.</div>`;return}
+  const res=COMBOS.map(c=>build60(c,qmap,fmt)).filter(b=>b&&b.spellsN>=10).map(b=>({...b,r:rate60(b)})).sort((x,y)=>y.r.score-x.r.score);
+  if(!res.length){out.innerHTML=`<div class="empty"><h3>Zu wenig legale Karten</h3><p>In deiner Sammlung sind für ${esc(FMT_DE[fmt])} nicht genug legale Karten in einer Farbkombination (mind. 10 Zauber nötig).</p></div>`;return}
+  buildRes=res.slice(0,3).map(b=>({...b,fmt}));
+  const CN={W:'Weiß',U:'Blau',B:'Schwarz',R:'Rot',G:'Grün'};
+  out.innerHTML=(noLegs?`<div class="note">${noLegs} Karten ohne Legalitätsdaten wurden ausgelassen.</div>`:'')+buildRes.map((b,i)=>{const r=b.r,a=r.a;const ok=b.missing===0&&b.spellsN>=30;
+    const top=b.chosen.slice().sort((x,y)=>y.syn-x.syn).slice(0,8);
+    return `<div class="rec" style="grid-template-columns:minmax(0,1fr)"><div style="display:grid;gap:10px">
+      <div class="flex" style="justify-content:space-between"><div><b style="font-size:18px">${i+1}. ${b.colors.split('').map(c=>CN[c]).join('-')}</b> ${manaHTML(b.colors.split('').map(c=>'{'+c+'}').join(''))}<div class="help">${esc(FMT_DE[fmt])} · ${b.total}/60 Karten · ${b.spellsN} Zauber · ${b.landN} Länder (${b.nbN} aus Bestand, ${b.basicsN} Standard) · Pool: ${b.poolSize} legale Zauber</div></div><span class="bd ${ok?'own':'exp'}" style="font-size:13px">Gesamtwert ${r.score}</span></div>
+      ${ok?'':`<div class="note" style="border-left-color:var(--bad)"><b>Ehrlich:</b> ${b.spellsN<30?`Nur ${b.spellsN} passende Zauber-Kopien in deiner Sammlung (Ziel ~36). `:''}${b.missing?`Es fehlen ${b.missing} Karten bis 60. `:''}Das ist ein Gerüst – für ein konkurrenzfähiges Deck brauchst du meist 3–4 Kopien der Schlüsselkarten.</div>`}
+      <div class="agrid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
+        <div class="am"><div class="h"><span>Synergie</span><i class="light ${r.synPct>=60?'g':r.synPct>=35?'y':'r'}"></i></div><div class="val">${r.synPct}<small>/100</small></div></div>
+        <div class="am"><div class="h"><span>Ø Manawert</span><i class="light ${a.avg<=2.8?'g':a.avg<=3.3?'y':'r'}"></i></div><div class="val">${dz(a.avg,2)}</div></div>
+        ${r.lights.map(l=>`<div class="am"><div class="h"><span>${esc(l.l)}</span><i class="light ${l.c}"></i></div><div class="val">${l.v}</div></div>`).join('')}
+        <div class="am"><div class="h"><span>Goldfish-Siegzug</span><i class="light ${r.g.kill&&r.g.kill<=6?'g':r.g.kill&&r.g.kill<=8?'y':'r'}"></i></div><div class="val">${r.g.kill?dz(r.g.kill):'–'}<small> (20 Leben)</small></div><div class="help" style="font-size:12px">${Math.round(r.g.killRate*100)} % bis Zug 12 ohne Gegner</div></div>
+      </div>
+      <div class="help"><b>Themen:</b> ${b.themes.slice(0,4).map(t=>esc(t.l)).join(' · ')||'keine klaren Themen'}</div>
+      <div class="help"><b>Stärkste Synergie-Karten:</b> ${top.map(x=>esc(x.take+'× '+x.inf.name)).join(' · ')}</div>
+      <details><summary class="help">Komplette Liste anzeigen</summary><div class="oracle" style="font-size:13px;max-height:300px;overflow:auto">${esc(b.cards.map(c=>c.qty+' '+c.name).join('\n'))}</div></details>
+      <div class="flex"><button class="btn pri" data-b60="${i}">Als neues Deck speichern</button><button class="btn" data-b60c="${i}">⧉ Liste kopieren</button></div>
+    </div></div>`}).join('')+`<div class="help" style="font-size:12px">60-Karten-Regeln: bis zu 4 Kopien je Karte (begrenzt durch deinen Bestand), Legalität je Format laut Scryfall, keine Farbidentität. Geprüft werden alle Ein- und Zweifarb-Kombinationen. Goldfish-Siegzug = Zug, in dem das Deck ohne Gegner 20 Schaden macht (grobe Tempo-Schätzung). Sideboard wird nicht gebaut.</div>`;
+  out.querySelectorAll('[data-b60]').forEach(btn=>btn.addEventListener('click',()=>{const b=buildRes[+btn.dataset.b60];const CNn={W:'Weiß',U:'Blau',B:'Schwarz',R:'Rot',G:'Grün'};const d=newDeck(b.colors.split('').map(c=>CNn[c]).join('-')+' '+FMT_DE[b.fmt].split(' ')[0]+' (aus Sammlung)');d.format=b.fmt;d.cards=b.cards.map(c=>({...c,id:uid()}));S.decks.push(d);S.active=d.id;S.settings.tab='deck';save();render();sync();toast('Neues Deck „'+d.name+'“ gespeichert');btn.disabled=true;closeOv(btn)}));
+  out.querySelectorAll('[data-b60c]').forEach(btn=>btn.addEventListener('click',()=>copyText(buildRes[+btn.dataset.b60c].cards.map(c=>c.qty+' '+c.name).join('\n'))));
+}
+
 function collInfos(excl){
   const used=new Set();if(excl)S.decks.forEach(d=>d.cards.forEach(c=>used.add(ak(c.name))));
   const m=new Map();
@@ -1912,6 +2007,7 @@ function rateBuild(b,doSim){
 }
 let buildRes=[];
 function runBuild(){
+  const fmt=$('#bdFmt').value||'commander';if(fmt!=='commander')return runBuild60(fmt);
   const all=collInfos($('#bdExcl').value==='excl');
   const out=$('#bdOut');
   const missingData=S.collection.filter(e=>!info(e.name)).length;
@@ -1954,13 +2050,14 @@ function renderBuild(missingData){
   out.querySelectorAll('[data-bsave],[data-bfill]').forEach(btn=>btn.addEventListener('click',()=>{
     const b=buildRes[+(btn.dataset.bsave??btn.dataset.bfill)];
     const d=newDeck(b.cmdr.name.split(',')[0]+' (aus Sammlung)');d.cards=b.cards.map(c=>({...c,id:uid()}));S.decks.push(d);S.active=d.id;S.settings.tab='deck';save();render();sync();
-    toast('Neues Deck „'+d.name+'“ gespeichert');btn.disabled=true;
-    if(btn.dataset.bfill!=null){closeOv(btn);$('#recFocus').value='auto';openOv('#ovRec');runRec()}
+    toast('Neues Deck „'+d.name+'“ gespeichert');btn.disabled=true;closeOv(btn);
+    if(btn.dataset.bfill!=null){$('#recFocus').value='auto';openOv('#ovRec');runRec()}
   }));
   out.querySelectorAll('[data-bcopy]').forEach(btn=>btn.addEventListener('click',()=>copyText(listText(buildRes[+btn.dataset.bcopy].cards))));
 }
 function listText(cards){const cm=cards.filter(c=>c.board==='cmdr'),mn=cards.filter(c=>c.board!=='cmdr');return 'Commander\n'+cm.map(c=>c.qty+' '+c.name).join('\n')+'\n\nDeck\n'+mn.map(c=>c.qty+' '+c.name).join('\n')}
 function openBuild(){
+  $('#bdFmt').innerHTML=Object.entries(FMT_DE).map(([k,l])=>`<option value="${k}">${l}</option>`).join('');$('#bdFmt').onchange=()=>{const c=$('#bdFmt').value==='commander';$('#bdCmdrWrap').style.display=c?'':'none';$('#bdSimWrap').style.display=c?'':'none';$('#bdOut').innerHTML=''};$('#bdCmdrWrap').style.display='';$('#bdSimWrap').style.display='';
   const all=collInfos(false);const c=all.filter(isCmdrCand).sort((a,b)=>a.name.localeCompare(b.name));
   $('#bdCmdr').innerHTML='<option value="auto">Automatisch: beste 3 finden</option>'+c.map(x=>`<option value="${esc(norm(x.name))}">${esc(x.name)}</option>`).join('');
   $('#bdOut').innerHTML=c.length?`<div class="help">${c.length} mögliche Commander in deinem Bestand gefunden.</div>`:'';
@@ -2039,12 +2136,16 @@ $('#btnExport').addEventListener('click',()=>{renderExport();openOv('#ovExport')
 
 
 /* ================= Vorlagen ================= */
-const PRESETS=[{id:'meik-quintorius',name:'Kundhort-Geist (Quintorius)',desc:'Meiks Lorehold-Spirit-Deck mit Quintorius, History Chaser (100 Karten, Stand 14.12.2026) plus Sammlung aus ManaBox (240 Karten).',
-  deck:"// COMMANDER\n1 Quintorius, History Chaser (SOC) 7\n\n1 Advanced Reconstruction (SOC) 30\n1 Angel of Indemnity (SOC) 133\n1 Anger (AFC) 113\n1 Ao, the Dawn Sky (NEO) 433\n1 Arcane Signet (SOC) 127\n1 Archaeomancer's Map (SOC) 136\n1 Atsushi, the Blazing Sky (SOC) 236\n1 Augusta, Order Returned (SOC) 11\n1 Balefire Liege (SOC) 295\n1 Battlefield Forge (FRC) 65\n1 Bitterthorn, Nissa's Animus (SOC) 343\n1 Blasphemous Act (ECC) 89\n1 Brash Taunter (CLB) 782\n1 Ceaseless Conflict (SOC) 12\n1 Claim Jumper (SOC) 140\n1 Clifftop Retreat (FRC) 67\n1 Command Tower (SOC) 129\n1 Conspiracy Theorist (SOC) 240\n1 Containment Construct (NEO) 243\n1 Currency Converter (NCC) 81\n1 Drumbellower (NEC) 6\n1 Elspeth's Smite (FDN) 493\n1 Emeria, the Sky Ruin (SOC) 368\n1 Excava, the Risen Past (SOC) 2\n1 Exotic Orchard (SOC) 369\n1 Fabled Passage (SOC) 130\n1 Faithless Looting (M3C) 211\n1 Fateful Tempest (SOC) 31\n1 Fellwar Stone (FRC) 57\n1 Fields of Strife (SOS) 255\n1 Furycalm Snarl (SOC) 375\n1 Glittering Massif (SOC) 376\n1 Guardian Scalelord (SOC) 149\n1 Guardian of Faith (AFR) 18\n1 Heroic Reinforcements (ONC) 118\n1 Hofri Ghostforge (SOC) 314\n1 Karmic Guide (VOC) 90\n1 Kirol, History Buff // Pack a Punch (SOS) 198\n1 Laelia, the Blade Reforged (SOC) 246\n1 Leonardo, Sewer Samurai (TMT) 17\n1 Lorehold Archivist // Restore Relic (SOC) 49\n1 Lorehold Campus (SOC) 384\n1 Lorehold Charm (SOS) 200\n1 Lotus Field (M20) 249\n1 Millikin (EMA) 226\n1 Mind Stone (SOC) 352\n1 Mistveil Plains (SOC) 386\n1 Monologue Tax (C21) 19\n1 Moonshaker Cavalry (SOC) 110\n5 Mountain (SOS) 278\n1 Mountain (FRA) 392\n1 Naktamun Lorespinner // Wheel of Fortune (SOC) 33\n1 Patchwork Banner (SOC) 353\n1 Perpetual Timepiece (SOC) 354\n1 Plains (TMT) 191\n10 Plains (SOS) 272\n1 Primary Research (SOS) 26\n1 Quintorius, Field Historian (SOC) 326\n1 Quintorius, Loremaster (SOC) 327\n1 Radiant Summit (FRC) 80\n1 Relic Retriever (SOC) 35\n1 Remorseful Cleric (SOC) 164\n1 Rip Apart (ONC) 124\n1 Rugged Prairie (SOC) 401\n1 Sacred Peaks (SOC) 402\n1 Seize the Spoils (SOS) 129\n1 Selfless Spirit (BLC) 153\n1 Serra Paragon (SOC) 169\n1 Sevinne's Reclamation (MH3) 267\n1 Skyclave Apparition (ZNR) 39\n1 Sol Ring (SOC) 128\n1 Spirit of Resilience (SOC) 37\n1 Squee, Goblin Nabob (SOC) 254\n1 Staff of the Storyteller (SOC) 111\n1 Study Hall (C21) 80\n1 Sun Titan (SOC) 178\n1 Sunscorched Divide (SOC) 410\n1 Swords to Plowshares (SOC) 179\n1 Temple of Triumph (DMC) 238\n1 Terramorphic Expanse (SOS) 265\n1 The Neutrinos (TMT) 160\n1 Tocasia's Welcome (SOC) 181\n1 Turbulent Steppe (SOC) 58\n1 Vanguard of the Restless (SOC) 16\n1 Venerable Warsinger (SOC) 336\n1 White Orchid Phantom (PMH3) 47s *F*\n",
+const PRESETS=[{id:'meik-quintorius',name:'Kundhort-Geist (Quintorius)',desc:'Meiks Lorehold-Spirit-Deck mit Quintorius, History Chaser (100 Karten, Stand 14.12.2026 abends) plus Sammlung aus ManaBox (240 Karten).',
+  deck:"// COMMANDER\n1 Quintorius, History Chaser (SOC) 7\n\n1 Advanced Reconstruction (SOC) 30\n1 Angel of Indemnity (SOC) 133\n1 Anger (AFC) 113\n1 Ao, the Dawn Sky (NEO) 433\n1 Arcane Signet (SOC) 127\n1 Archaeomancer's Map (SOC) 136\n1 Atsushi, the Blazing Sky (SOC) 236\n1 Augusta, Order Returned (SOC) 11\n1 Balefire Liege (SOC) 295\n1 Battlefield Forge (FRC) 65\n1 Bitterthorn, Nissa's Animus (SOC) 343\n1 Blasphemous Act (ECC) 89\n1 Brash Taunter (CLB) 782\n1 Ceaseless Conflict (SOC) 12\n1 Claim Jumper (SOC) 140\n1 Clifftop Retreat (FRC) 67\n1 Command Tower (SOC) 129\n1 Conspiracy Theorist (SOC) 240\n1 Containment Construct (NEO) 243\n1 Currency Converter (NCC) 81\n1 Drumbellower (NEC) 6\n1 Elspeth's Smite (FDN) 493\n1 Emeria, the Sky Ruin (SOC) 368\n1 Excava, the Risen Past (SOC) 2\n1 Exotic Orchard (SOC) 369\n1 Fabled Passage (SOC) 130\n1 Faithless Looting (M3C) 211\n1 Fateful Tempest (SOC) 31\n1 Fellwar Stone (FRC) 57\n1 Fields of Strife (SOS) 255\n1 Furycalm Snarl (SOC) 375\n1 Glittering Massif (SOC) 376\n1 Guardian Scalelord (SOC) 149\n1 Guardian of Faith (AFR) 18\n1 Hofri Ghostforge (SOC) 314\n1 Karmic Guide (VOC) 90\n1 Kirol, History Buff // Pack a Punch (SOS) 198\n1 Laelia, the Blade Reforged (SOC) 246\n1 Lorehold Archivist // Restore Relic (SOC) 49\n1 Lorehold Campus (SOC) 384\n1 Lorehold Charm (SOS) 200\n1 Lotus Field (M20) 249\n1 Millikin (EMA) 226\n1 Mind Stone (SOC) 352\n1 Mistveil Plains (SOC) 386\n1 Monologue Tax (C21) 19\n1 Moonshaker Cavalry (SOC) 110\n5 Mountain (SOS) 278\n1 Mountain (FRA) 392\n1 Naktamun Lorespinner // Wheel of Fortune (SOC) 33\n1 Patchwork Banner (SOC) 353\n1 Path to Exile (SOC) 159\n1 Perpetual Timepiece (SOC) 354\n1 Plains (TMT) 191\n1 Plains (SOS) 267\n9 Plains (SOS) 272\n1 Primary Research (SOS) 26\n1 Pursue the Past (SOS) 216\n1 Quintorius, Field Historian (SOC) 326\n1 Quintorius, Loremaster (SOC) 327\n1 Radiant Summit (FRC) 80\n1 Relic Retriever (SOC) 35\n1 Remorseful Cleric (SOC) 164\n1 Rip Apart (ONC) 124\n1 Rugged Prairie (SOC) 401\n1 Sacred Peaks (SOC) 402\n1 Seize the Spoils (SOS) 129\n1 Selfless Spirit (BLC) 153\n1 Serra Paragon (SOC) 169\n1 Sevinne's Reclamation (MH3) 267\n1 Skyclave Apparition (ZNR) 39\n1 Sol Ring (SOC) 128\n1 Spirit of Resilience (SOC) 37\n1 Squee, Goblin Nabob (SOC) 254\n1 Staff of the Storyteller (SOC) 111\n1 Study Hall (C21) 80\n1 Sun Titan (SOC) 178\n1 Sunscorched Divide (SOC) 410\n1 Swords to Plowshares (SOC) 179\n1 Temple of Triumph (DMC) 238\n1 Terramorphic Expanse (SOS) 265\n1 The Neutrinos (TMT) 160\n1 Tocasia's Welcome (SOC) 181\n1 Turbulent Steppe (SOC) 58\n1 Vanguard of the Restless (SOC) 16\n1 Venerable Warsinger (SOC) 336\n1 White Orchid Phantom (PMH3) 47s *F*\n",
   coll:"1 Kami of Ancient Law (MM2) 21\n1 Tragic Arrogance (C21) 109\n1 Secret Rendezvous (SOC) 166\n1 Wave of Reckoning (SOC) 112\n1 Path to Exile (SOC) 159\n1 Blazing Crescendo (FRA) 75\n1 Marauding Mako (DFT) 138\n1 Tectonic Giant (AFC) 144\n1 Teshar, Ancestor's Apostle (CMM) 65\n1 Experimental Synthesizer (NEO) 138\n1 Thermo-Alchemist (INR) 174\n1 Abrade (INR) 139\n1 Voltage Surge (NEO) 171\n1 Explosive Singularity (NEO) 383\n1 Combustible Gearhulk (M3C) 210\n1 Valgavoth's Lair (PDSK) 271s *F*\n1 Era of Enlightenment // Hand of Enlightenment (NEO) 11\n1 Dark Depths (M3C) 334\n1 Compass Gnome (LCI) 250\n1 Sol Ring (VOC) 168\n1 Iron Apprentice (NEO) 248\n1 Scorching Dragonfire (DSK) 156\n1 Hand That Feeds (DSK) 139\n1 Pyroclasm (DSK) 149\n1 Goblin (TDMR) 7\n1 Solar Blast (DMR) 140\n1 Ridgetop Raptor (DMR) 134\n1 Sunbird's Invocation (C21) 180\n1 Dictate of the Twin Gods (JOU) 93\n1 Explosion of Riches (CMR) 176\n1 Mana Geyser (SOC) 247\n1 Hate Mirage (SCD) 146\n1 Fiery Confluence (CMM) 222\n1 Chaos Warp (SOC) 239\n1 Ambitious Assault (NEO) 133\n1 Ancestors' Aid (LCI) 132\n1 Wild Ricochet (CMR) 419\n1 Flame Discharge (NEO) 142\n1 Wildfire Devils (C21) 183\n1 Kazuul, Tyrant of the Cliffs (CMM) 237\n1 Guttersnipe (CMM) 229\n1 Unstoppable Ogre (NEO) 169\n1 Geode Rager (CLB) 794\n1 Magmatic Force (BBD) 181\n1 Akki Ronin (NEO) 131\n1 Sokenzan Smelter (NEO) 164\n1 Rampaging Ceratops (LCI) 162\n1 Brazen Blademaster (LCI) 136\n1 Mountain (NEO) 290\n1 Mountain (NEO) 289\n1 Idol of the Deep King // Sovereign's Macuahuitl (LCI) 155\n1 Biting-Palm Ninja (PNEO) 88s *F*\n1 Deadly Tempest (C21) 140\n1 Sign in Blood (CM2) 77\n1 Twisted Embrace (NEO) 125\n1 Syphon Mind (CLB) 772\n1 Vampire Nighthawk (FDN) 757\n1 You Are Already Dead (NEO) 129\n1 Mephitic Draught (LCI) 112\n1 Read the Bones (DDP) 56\n1 Archfiend of Depravity (E01) 31\n1 Rakshasa Debaser (CMR) 146\n1 Scythe Specter (CM2) 74\n1 Sangromancer (C21) 152\n1 Bloodgift Demon (J25) 408\n1 Indulgent Tormentor (IMA) 94\n1 Militia Rallier (VOW) 24\n1 Emancipation Angel (J22) 55\n1 Savior of the Small (DSK) 27\n1 Deconstruction Hammer (LCI) 9\n1 Family Reunion (LCI) 13\n1 Cosmium Blast (LCI) 7\n1 Glorifier of Suffering (LCI) 15\n1 Oltec Cloud Guard (LCI) 28\n1 Dusk Rose Reliquary (LCI) 10\n1 Guardian of the Great Door (LCI) 16\n1 Might of the Ancestors (LCI) 23\n1 Norika Yamazaki, the Poet (NEO) 311\n1 Wanderer's Intervention (NEO) 41\n1 Lyra Dawnbringer (FDN) 707\n1 Spirit Link (DMR) 29\n1 Griffin Guide (DMR) 8\n1 Spectral Lynx (DMR) 28\n1 Eiganjo Exemplar (NEO) 10\n1 Mothrider Patrol (NEO) 30\n1 Michiko's Reign of Truth // Portrait of Michiko (NEO) 29\n1 Golden-Tail Disciple (NEO) 15\n1 Sunblade Samurai (NEO) 315\n1 Abuelo, Ancestral Echo (LCI) 219\n1 Itzquinth, Firstborn of Gishath (LCI) 230\n1 Silver-Fur Master (NEO) 236\n1 Cartographer's Companion (LCI) 248\n1 Worn Powerstone (C18) 230\n1 Found Footage (DSK) 246\n1 Ecologist's Terrarium (NEO) 246\n1 Wayfarer's Bauble (CMM) 983\n1 Coveted Jewel (C21) 240\n1 Burnished Hart (M3C) 284\n1 Arcane Signet (NEC) 144\n1 Nihil Spellbomb (C17) 218\n1 Commander's Sphere (VOC) 163\n1 Talisman of Indulgence (AFC) 219\n1 Lightning Greaves (NCC) 371\n1 Rakdos Signet (FRC) 60\n1 Solemn Simulacrum (ONC) 141\n1 Brute Suit (NEO) 241\n1 Raucous Carnival (DSK) 266\n1 Tiana, Ship's Caretaker (DMR) 204\n1 Containment Construct (NEO) 243\n1 Command Tower (ONC) 151\n1 Fulminous Forte (FRA) 84\n1 Undulating Witness (FRA) 45\n1 Plains (SOS) 272\n1 Snowslope Hunter (HOB) 112\n1 Lightning Strike (DFT) 136\n1 Way of the Pyromancer (FRA) 254\n1 Jace (TFRA) 5\n1 Tethermage's Advantage (FRA) 117\n1 Infinite Coursework (FRA) 31\n1 No Admittance (FRA) 89\n1 Hexhaven Battalion (FRA) 12\n1 Theorix Metamage // Omit Variables (FRA) 156\n1 Ruric Thar, Magecrusher (FRA) 265\n1 Way of the Cryomancer (FRA) 223\n1 Samurai (TNEO) 3\n1 Treasure (TNEO) 17\n1 Fungus (TLCI) 7\n1 Ob Nixilis Reignited Emblem (TC19) 29\n1 Ogre (TNCC) 20\n1 Demon (TNCC) 15\n1 Island (LCI) 288\n1 Ancestral Reminiscence (LCI) 45\n1 Didact Echo (LCI) 53\n1 Thirst for Knowledge (NEO) 85\n1 Awakened Awareness (NEO) 47\n1 Planar Incision (NEO) 72\n1 Moon-Circuit Hacker (NEO) 67\n1 Mnemonic Sphere (NEO) 64\n1 Spell Pierce (NEO) 80\n1 Fact or Fiction (DMR) 283\n1 Ovinize (DMR) 63\n1 Wary Watchdog (DSK) 206\n1 Grasping Longneck (DSK) 180\n1 Threats Around Every Corner (DSK) 200\n1 Slippery Karst (DMR) 256\n1 Webspinner Cuff (NEO) 214\n1 Harmonious Emergence (NEO) 190\n1 Coiling Stalker (NEO) 179\n1 Master's Rebuke (NEO) 202\n1 Azusa's Many Journeys // Likeness of the Seeker (NEO) 172\n1 Twists and Turns // Mycoid Maze (LCI) 217\n1 Malamet Battle Glyph (LCI) 198\n1 Earthshaker Dreadmaw (LCI) 183\n1 River Herald Guide (LCI) 209\n1 Blossom Prancer (NEO) 175\n1 Bearer of Memory (NEO) 174\n1 Boseiju, Who Endures (NEO) 266\n1 Jukai Preserver (NEO) 195\n1 Sandstorm (DMR) 174\n1 Stensia Bloodhall (ISD) 247\n1 Captivating Cave (LCI) 268\n1 Foreboding Ruins (NCC) 403\n1 Smoldering Marsh (C20) 314\n1 Molten Slagheap (SCD) 309\n1 Myriad Landscape (CLB) 904\n1 Akoum Refuge (C19) 226\n1 Cinder Barrens (C17) 241\n1 Bloodfell Caves (DSC) 264\n1 Temple of Malice (FDN) 701\n1 Urborg Volcano (C17) 288\n1 Spiteful Visions (DSC) 233\n1 Terminate (NCC) 353\n1 Rakdos Charm (LCC) 284\n1 Kaervek the Merciless (DSC) 222\n1 Breath of Malfegor (SCD) 218\n1 Unlicensed Disintegration (KLD) 187\n1 Theater of Horrors (AFC) 194\n1 Stormfist Crusader (DSC) 234\n1 Kardur, Doomscourge (SCD) 5 *E*\n1 Appendage Amalgam (DSK) 83\n1 Glimmer (TDSK) 4\n1 Fear of Lost Teeth (DSK) 97\n1 Miasma Demon (DSK) 109\n1 Let's Play a Game (DSK) 105\n1 Twisted Experiment (DMR) 104\n1 Polluted Mire (DMR) 253\n1 Swamp (DMR) 406\n1 Reign of the Pit (NCC) 258\n1 Profane Command (NCC) 256\n1 Dredge the Mire (C20) 43\n1 Feed the Swarm (OTC) 134\n1 Reckoner Shakedown (NEO) 119\n1 Reckoner's Bargain (NEO) 120\n1 Titan Hunter (C20) 48\n1 Sepulchral Primordial (ZNC) 54\n1 Go-Shintai of Hidden Cruelty (NEO) 97\n1 Screaming Phantom (LCI) 118\n1 Queen's Bay Paladin (LCI) 115\n1 Ob Nixilis Reignited (C21) 149\n1 Soul Shatter (ZNR) 127\n1 Ambition's Cost (FDC) 84\n3 Mountain (DMU) 271\n7 Mountain (KHM) 397\n5 Mountain (SCD) 348\n8 Swamp (KHM) 396\n7 Swamp (DMU) 269\n2 Mountain (SOS) 278\n7 Zombie (TSCD) 13"}];
 async function loadPreset(id){
   const pr=PRESETS.find(x=>x.id===id);if(!pr)return;
-  if(S.decks.some(d=>d.preset===id)&&!await ask('Vorlage schon geladen','„'+pr.name+'“ ist bereits als Deck vorhanden. Trotzdem ein weiteres Mal anlegen?','Erneut laden'))return;
+  const ex=S.decks.find(d=>d.preset===id);
+  if(ex){
+    if(await ask('Vorlage schon geladen','„'+ex.name+'“ ist bereits vorhanden. Auf den neuesten Stand der Liste bringen? Deine Einstellungen (Edition, Foil, Hab ich, Budget-Alternative) bleiben erhalten, entfernte Karten wandern in die Wechselbank.','Aktualisieren')){updatePresetDeck(ex,pr);return}
+    if(!await ask('Neu anlegen?','Stattdessen ein zweites Deck aus der Vorlage anlegen?','Neu anlegen'))return;
+  }
   const book=await dialog({title:'Vorlage laden',text:pr.desc+' Das Deck wird als neues Deck angelegt, die Sammlung in „Mein Kartenbestand“ ergänzt. Sollen die 100 Deck-Karten zusätzlich als „besessen“ in den Bestand gebucht werden? (Ja = Deck liegt dir physisch vor)',ok:'Laden + Deck buchen'});
   if(book===null){if(!await ask('Ohne Buchung laden?','Dann wird nur die ManaBox-Sammlung übernommen und das Deck zeigt fehlende Karten als „zu kaufen“.','Ohne Buchung laden'))return}
   const d=newDeck(pr.name);d.preset=id;S.decks=S.decks.filter(x=>x.cards.length||x.preset);S.decks.push(d);S.active=d.id;
@@ -2053,6 +2154,15 @@ async function loadPreset(id){
   if(book)bookDeck(d,true);
   S.settings.tab='deck';view.cat='all';save();render();sync();
   toast('„'+pr.name+'“ geladen');
+}
+function updatePresetDeck(d,pr){
+  const fresh=parseList(pr.deck,'main').cards;const old=d.cards;const used=new Set();
+  const out=fresh.map(c=>{const o=old.find(x=>!used.has(x.id)&&norm(x.name)===norm(c.name)&&x.board!=='side'&&(isBasic(c.name)?x.set===c.set&&norm(x.cn)===norm(c.cn):true));if(o){used.add(o.id);return {...o,qty:c.qty,board:c.board,set:o.set||c.set,cn:o.cn||c.cn}}return fixCard(c)});
+  const gone=old.filter(x=>!used.has(x.id)&&x.board!=='side'&&!fresh.some(c=>norm(c.name)===norm(x.name)));
+  const side=old.filter(x=>x.board==='side').concat(gone.map(x=>({...x,board:'side'})));
+  const added=fresh.filter(c=>!old.some(x=>norm(x.name)===norm(c.name)));
+  d.cards=out.concat(side);S.active=d.id;S.settings.tab='deck';save();render();sync();
+  toast(`Aktualisiert: ${added.length} neu (${added.map(c=>c.name).join(', ')||'–'}), ${gone.length} in die Wechselbank`);
 }
 function bookDeck(d,silent){
   const cards=d.cards.filter(c=>c.board!=='side');

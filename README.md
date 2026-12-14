@@ -7,7 +7,7 @@ Single-File-Web-App (eine HTML-Datei, kein Build, kein Backend) zum Planen von M
 - Optik-Luxus- vs. Smart-Budget-Modus, Cardmarket-Shopping-Wizard-Export
 - Karten-Empfehlungen mit REIN/RAUS-Vorschlag und Goldfish-Simulation, Cardmarket-Suchbutton je Karte
 - Partie-Simulation gegen 100 beliebte Commander-Profile (`decks.json`, in index.html eingebettet), Schätzung
-- Deck aus Sammlung bauen: Commander-Kandidaten aus dem Bestand, Rollen + Synergie + Kurve + Länder, Top-3-Bewertung
+- Deck aus Sammlung bauen: Commander oder 60-Karten-Formate (Standard, Pioneer, Modern, Pauper, Legacy, Casual), Rollen + Synergie + Kurve + Länder, Top-3-Bewertung
 - Deck-Analyse: Manakurve, Länder (Karsten-Formel), Ramp, Kartenvorteil, Entfernung, Brettlöscher, Bracket-Schätzung
 - Speicherung im Browser (localStorage), JSON-Export/-Import
 
