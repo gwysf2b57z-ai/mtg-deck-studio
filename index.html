@@ -289,6 +289,7 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
       <button class="btn pri" id="btnImport">⇪ Deckliste importieren</button>
       <button class="btn" id="btnAdd">＋ Karte</button>
       <button class="btn" id="btnRec">✦ Karten-Empfehlungen</button>
+      <button class="btn" id="btnSim">⚔ Partie-Simulation</button>
       <button class="btn" id="btnExport">🛒 Cardmarket Export</button>
       <button class="btn ghost" id="btnRefresh" title="Preise und Kartendaten für dieses Deck neu laden">↻ Preise</button>
       <button class="btn ghost" id="btnCopyList" title="Deckliste im Moxfield-/Archidekt-Format kopieren">⧉ Liste kopieren</button>
@@ -443,6 +444,21 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:24px 10px 40px
     </div>
     <div id="recInfo" class="note">„Beste Synergien“ erkennt die Themen deines Decks (z. B. Friedhof verlassen, Millen, Geister, Spielsteine) aus Commander und Regeltexten und bewertet jede Kandidatenkarte danach, mit wie vielen Karten deines Decks sie zusammenspielt. „Lücken füllen“ sucht dagegen nach Schwachstellen der Deck-Analyse. Für jede Karte gibt es einen Austauschvorschlag und eine Goldfish-Simulation (2.000 Testspiele ohne Gegner).</div>
     <div id="recList" style="display:grid;gap:12px"></div>
+  </div>
+</div></div>
+
+<div class="ov" id="ovSim"><div class="modal wide">
+  <div class="mh"><h2>Partie-Simulation gegen beliebte Commander-Decks</h2><button class="ib" data-close>✕</button></div>
+  <div class="mb">
+    <div class="note">Vereinfachte Simulation, <b>kein echtes Regelwerk</b>: Dein Deck spielt mit seiner echten Kartenliste (Mana, Commander, Kreaturen, Spielsteine, Entfernung, Brettlöscher, Schutz). Die Gegner handeln nach Profilen (Archetyp, Tempo, Interaktion, Brettlöscher, Friedhof-Hass, Lebenspunkte-Gewinn) aus einer Datenbank mit 100 beliebten Commandern. Alle Ergebnisse sind <b>Schätzungen</b> – gut für Vergleiche (vorher/nachher), nicht als exakte Prognose.</div>
+    <div class="grid4" style="align-items:end">
+      <label class="fld"><span>Spieler pro Partie</span><select id="simPlayers"><option value="3">3 (du + 2 Gegner)</option><option value="4" selected>4 (du + 3 Gegner)</option></select></label>
+      <label class="fld"><span>Anzahl Partien</span><select id="simGames"><option>500</option><option selected>1000</option><option>3000</option></select></label>
+      <label class="fld"><span>Gegner-Stärke (Bracket)</span><select id="simBracket"><option value="all">Gemischt (alle)</option><option value="2">nur Bracket 2</option><option value="3">nur Bracket 3</option><option value="23">Bracket 2–3 (Casual)</option><option value="4">nur Bracket 4</option></select></label>
+      <button class="btn pri" id="simGo">Simulation starten</button>
+    </div>
+    <div id="simOut"></div>
+    <details><summary class="help">Gegner-Datenbank anzeigen (100 Decks)</summary><div class="scroll" style="max-height:340px"><table class="tb" id="simDb"></table></div></details>
   </div>
 </div></div>
 
@@ -668,7 +684,7 @@ function summ(c){
     eur:num(c.prices&&c.prices.eur),foil:num(c.prices&&c.prices.eur_foil),finishes:c.finishes||[],
     fx:[...(c.frame_effects||[]),c.border_color==='borderless'?'borderless':'',c.full_art?'fullart':'',c.promo?'promo':''].filter(Boolean),
     cm:(c.purchase_uris&&c.purchase_uris.cardmarket)||'',uri:c.scryfall_uri||'',legal:c.legalities?c.legalities.commander:'',rarity:c.rarity||'',
-    front:f[0]&&f[0].name||'',lang:c.lang||'en',printed:c.printed_name||''};
+    front:f[0]&&f[0].name||'',loyalty:num(c.loyalty),pow:num(c.power!=null?c.power:(f[0]&&f[0].power)),tough:num(c.toughness!=null?c.toughness:(f[0]&&f[0].toughness)),kw:c.keywords||[],lang:c.lang||'en',printed:c.printed_name||''};
 }
 const fresh=e=>e&&Date.now()-e.t<TTL;
 const ak=n=>C.alias[norm(n)]||norm(n);
@@ -1623,6 +1639,179 @@ function renderRec(){
 }
 $('#btnRec').addEventListener('click',()=>{$('#recMax').value=Math.max(1,S.settings.threshold);openOv('#ovRec')});
 $('#recGo').addEventListener('click',()=>{runRec().catch(e=>{$('#recList').innerHTML='<div class="note">Fehler: '+esc(e.message)+'</div>'})});
+
+
+/* ================= Partie-Simulation ================= */
+const OPP_DB={"source": "Beliebte Commander laut EDHREC (Auswahl, Stand 2026). Profile = grobe Schätzung nach Archetyp, Farben und Bracket.", "version": 1, "decks": [{"n": "Atraxa, Praetors' Voice", "c": "WUBG", "a": "midrange", "b": 3, "k": 9.5, "i": 0.34, "w": 0.14, "g": 0.1, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Edgar Markov", "c": "WBR", "a": "aggro", "b": 3, "k": 7.5, "i": 0.19, "w": 0.11, "g": 0.1, "l": 0.5, "bl": 0.15, "p": 1.3}, {"n": "The Ur-Dragon", "c": "WUBRG", "a": "ramp", "b": 3, "k": 9.5, "i": 0.27, "w": 0.15, "g": 0.1, "l": 0.5, "bl": 0.3, "p": 1.1}, {"n": "Yuriko, the Tiger's Shadow", "c": "UB", "a": "combo", "b": 4, "k": 7.7, "i": 0.41, "w": 0.07, "g": 0.07, "l": 0, "bl": 0.25, "p": 0.6}, {"n": "Krenko, Mob Boss", "c": "R", "a": "tokens", "b": 3, "k": 8.5, "i": 0.15, "w": 0.07, "g": 0.03, "l": 0, "bl": 0.4, "p": 1.1}, {"n": "Kenrith, the Returned King", "c": "WUBRG", "a": "midrange", "b": 3, "k": 9.5, "i": 0.34, "w": 0.16, "g": 0.1, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Lathril, Blade of the Elves", "c": "BG", "a": "tokens", "b": 3, "k": 8.5, "i": 0.19, "w": 0.07, "g": 0.07, "l": 0.5, "bl": 0.4, "p": 1.1}, {"n": "Miirym, Sentinel Wyrm", "c": "GUR", "a": "ramp", "b": 3, "k": 9.5, "i": 0.23, "w": 0.09, "g": 0.03, "l": 0.5, "bl": 0.3, "p": 1.1}, {"n": "Prosper, Tome-Bound", "c": "BR", "a": "spells", "b": 3, "k": 9.5, "i": 0.34, "w": 0.12, "g": 0.07, "l": 0, "bl": 0.25, "p": 0.8}, {"n": "Kaalia of the Vast", "c": "WBR", "a": "aggro", "b": 3, "k": 7.5, "i": 0.19, "w": 0.11, "g": 0.1, "l": 0.5, "bl": 0.15, "p": 1.3}, {"n": "Sliver Overlord", "c": "WUBRG", "a": "aggro", "b": 4, "k": 6.2, "i": 0.31, "w": 0.11, "g": 0.1, "l": 0.5, "bl": 0.15, "p": 1.3}, {"n": "Muldrotha, the Gravetide", "c": "UBG", "a": "graveyard", "b": 3, "k": 9.5, "i": 0.29, "w": 0.08, "g": 0.12, "l": 0.5, "bl": 0.3, "p": 0.8}, {"n": "Meren of Clan Nel Toth", "c": "BG", "a": "aristocrats", "b": 3, "k": 9.5, "i": 0.24, "w": 0.08, "g": 0.07, "l": 1.5, "bl": 0.35, "p": 0.8}, {"n": "Korvold, Fae-Cursed King", "c": "BRG", "a": "aristocrats", "b": 4, "k": 8.2, "i": 0.31, "w": 0.1, "g": 0.07, "l": 1.5, "bl": 0.35, "p": 0.8}, {"n": "Chulane, Teller of Tales", "c": "GWU", "a": "combo", "b": 3, "k": 9.0, "i": 0.3, "w": 0.09, "g": 0.06, "l": 0.5, "bl": 0.25, "p": 0.6}, {"n": "Giada, Font of Hope", "c": "W", "a": "aggro", "b": 2, "k": 8.8, "i": 0.08, "w": 0.07, "g": 0.06, "l": 0.5, "bl": 0.15, "p": 1.3}, {"n": "Isshin, Two Heavens as One", "c": "WBR", "a": "aggro", "b": 3, "k": 7.5, "i": 0.19, "w": 0.11, "g": 0.1, "l": 0.5, "bl": 0.15, "p": 1.3}, {"n": "Wilhelt, the Rotcleaver", "c": "UB", "a": "tokens", "b": 3, "k": 8.5, "i": 0.24, "w": 0.07, "g": 0.07, "l": 0, "bl": 0.4, "p": 1.1}, {"n": "Ghave, Guru of Spores", "c": "WBG", "a": "tokens", "b": 3, "k": 8.5, "i": 0.19, "w": 0.11, "g": 0.1, "l": 0.5, "bl": 0.4, "p": 1.1}, {"n": "Teysa Karlov", "c": "WB", "a": "aristocrats", "b": 3, "k": 9.5, "i": 0.24, "w": 0.12, "g": 0.1, "l": 1.5, "bl": 0.35, "p": 0.8}, {"n": "Sythis, Harvest's Hand", "c": "GW", "a": "midrange", "b": 3, "k": 9.5, "i": 0.25, "w": 0.12, "g": 0.06, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Light-Paws, Emperor's Voice", "c": "W", "a": "voltron", "b": 3, "k": 8.5, "i": 0.2, "w": 0.08, "g": 0.06, "l": 0.5, "bl": 0.2, "p": 1.0}, {"n": "Jodah, the Unifier", "c": "WUBRG", "a": "midrange", "b": 3, "k": 9.5, "i": 0.34, "w": 0.16, "g": 0.1, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Jetmir, Nexus of Revels", "c": "RGW", "a": "tokens", "b": 3, "k": 8.5, "i": 0.15, "w": 0.11, "g": 0.06, "l": 0.5, "bl": 0.4, "p": 1.1}, {"n": "Tatyova, Benthic Druid", "c": "GU", "a": "ramp", "b": 2, "k": 10.8, "i": 0.16, "w": 0.07, "g": 0.03, "l": 0.5, "bl": 0.3, "p": 1.1}, {"n": "Omnath, Locus of Creation", "c": "RGWU", "a": "ramp", "b": 4, "k": 8.2, "i": 0.3, "w": 0.13, "g": 0.06, "l": 0.5, "bl": 0.3, "p": 1.1}, {"n": "Lord Windgrace", "c": "BRG", "a": "ramp", "b": 3, "k": 9.5, "i": 0.22, "w": 0.11, "g": 0.07, "l": 0.5, "bl": 0.3, "p": 1.1}, {"n": "Gishath, Sun's Avatar", "c": "RGW", "a": "ramp", "b": 3, "k": 9.5, "i": 0.18, "w": 0.13, "g": 0.06, "l": 0.5, "bl": 0.3, "p": 1.1}, {"n": "Pantlaza, Sun-Favored", "c": "RGW", "a": "ramp", "b": 3, "k": 9.5, "i": 0.18, "w": 0.13, "g": 0.06, "l": 0.5, "bl": 0.3, "p": 1.1}, {"n": "Hakbal of the Surging Soul", "c": "GU", "a": "midrange", "b": 2, "k": 10.8, "i": 0.23, "w": 0.08, "g": 0.03, "l": 0.5, "bl": 0.3, "p": 0.9}, {"n": "Zur the Enchanter", "c": "WUB", "a": "voltron", "b": 4, "k": 7.2, "i": 0.36, "w": 0.1, "g": 0.1, "l": 0.5, "bl": 0.2, "p": 1.0}, {"n": "Urza, Lord High Artificer", "c": "U", "a": "combo", "b": 4, "k": 7.7, "i": 0.37, "w": 0.05, "g": 0.03, "l": 0, "bl": 0.25, "p": 0.6}, {"n": "Breya, Etherium Shaper", "c": "WUBR", "a": "combo", "b": 4, "k": 7.7, "i": 0.41, "w": 0.13, "g": 0.1, "l": 0.5, "bl": 0.25, "p": 0.6}, {"n": "Osgir, the Reconstructor", "c": "RW", "a": "midrange", "b": 3, "k": 9.5, "i": 0.25, "w": 0.14, "g": 0.06, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Feather, the Redeemed", "c": "RWU", "a": "voltron", "b": 3, "k": 8.5, "i": 0.25, "w": 0.1, "g": 0.06, "l": 0.5, "bl": 0.2, "p": 1.0}, {"n": "Kykar, Wind's Fury", "c": "URW", "a": "spells", "b": 3, "k": 9.5, "i": 0.35, "w": 0.14, "g": 0.06, "l": 0.5, "bl": 0.25, "p": 0.8}, {"n": "Talrand, Sky Summoner", "c": "U", "a": "spells", "b": 3, "k": 9.5, "i": 0.35, "w": 0.08, "g": 0.03, "l": 0, "bl": 0.25, "p": 0.8}, {"n": "Niv-Mizzet, Parun", "c": "UR", "a": "spells", "b": 3, "k": 9.5, "i": 0.35, "w": 0.1, "g": 0.03, "l": 0, "bl": 0.25, "p": 0.8}, {"n": "Mizzix of the Izmagnus", "c": "UR", "a": "spells", "b": 3, "k": 9.5, "i": 0.35, "w": 0.1, "g": 0.03, "l": 0, "bl": 0.25, "p": 0.8}, {"n": "Kess, Dissident Mage", "c": "UBR", "a": "spells", "b": 3, "k": 9.5, "i": 0.39, "w": 0.12, "g": 0.07, "l": 0, "bl": 0.25, "p": 0.8}, {"n": "Sisay, Weatherlight Captain", "c": "WUBRG", "a": "combo", "b": 4, "k": 7.7, "i": 0.41, "w": 0.13, "g": 0.1, "l": 0.5, "bl": 0.25, "p": 0.6}, {"n": "Nekusar, the Mindrazer", "c": "UBR", "a": "control", "b": 3, "k": 11.5, "i": 0.49, "w": 0.2, "g": 0.12, "l": 0, "bl": 0.35, "p": 0.6}, {"n": "Marchesa, the Black Rose", "c": "UBR", "a": "midrange", "b": 3, "k": 9.5, "i": 0.34, "w": 0.12, "g": 0.07, "l": 0, "bl": 0.3, "p": 0.9}, {"n": "The Gitrog Monster", "c": "BG", "a": "combo", "b": 4, "k": 7.7, "i": 0.36, "w": 0.07, "g": 0.07, "l": 0.5, "bl": 0.25, "p": 0.6}, {"n": "Ayara, First of Locthwain", "c": "B", "a": "aristocrats", "b": 3, "k": 9.5, "i": 0.24, "w": 0.08, "g": 0.07, "l": 1.5, "bl": 0.35, "p": 0.8}, {"n": "K'rrik, Son of Yawgmoth", "c": "B", "a": "combo", "b": 3, "k": 9.0, "i": 0.29, "w": 0.07, "g": 0.07, "l": 0, "bl": 0.25, "p": 0.6}, {"n": "Chainer, Nightmare Adept", "c": "BR", "a": "graveyard", "b": 3, "k": 9.5, "i": 0.24, "w": 0.1, "g": 0.12, "l": 0, "bl": 0.3, "p": 0.8}, {"n": "Karador, Ghost Chieftain", "c": "WBG", "a": "graveyard", "b": 3, "k": 9.5, "i": 0.24, "w": 0.12, "g": 0.15, "l": 0.5, "bl": 0.3, "p": 0.8}, {"n": "Animar, Soul of Elements", "c": "URG", "a": "combo", "b": 4, "k": 7.7, "i": 0.37, "w": 0.07, "g": 0.03, "l": 0.5, "bl": 0.25, "p": 0.6}, {"n": "Rhys the Redeemed", "c": "GW", "a": "tokens", "b": 2, "k": 9.8, "i": 0.08, "w": 0.09, "g": 0.06, "l": 0.5, "bl": 0.4, "p": 1.1}, {"n": "Selvala, Heart of the Wilds", "c": "G", "a": "ramp", "b": 3, "k": 9.5, "i": 0.18, "w": 0.07, "g": 0.03, "l": 0.5, "bl": 0.3, "p": 1.1}, {"n": "Marwyn, the Nurturer", "c": "G", "a": "tokens", "b": 3, "k": 8.5, "i": 0.15, "w": 0.05, "g": 0.03, "l": 0.5, "bl": 0.4, "p": 1.1}, {"n": "Ezuri, Renegade Leader", "c": "G", "a": "aggro", "b": 3, "k": 7.5, "i": 0.15, "w": 0.03, "g": 0.03, "l": 0.5, "bl": 0.15, "p": 1.3}, {"n": "Lathiel, the Bounteous Dawn", "c": "GW", "a": "midrange", "b": 2, "k": 10.8, "i": 0.18, "w": 0.12, "g": 0.06, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Oloro, Ageless Ascetic", "c": "WUB", "a": "control", "b": 2, "k": 12.8, "i": 0.42, "w": 0.22, "g": 0.15, "l": 1.5, "bl": 0.35, "p": 0.6}, {"n": "Karlov of the Ghost Council", "c": "WB", "a": "midrange", "b": 3, "k": 9.5, "i": 0.29, "w": 0.14, "g": 0.1, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Liesa, Shroud of Dusk", "c": "WB", "a": "aristocrats", "b": 3, "k": 9.5, "i": 0.24, "w": 0.12, "g": 0.1, "l": 1.5, "bl": 0.35, "p": 0.8}, {"n": "Alela, Artful Provocateur", "c": "WUB", "a": "tokens", "b": 3, "k": 8.5, "i": 0.24, "w": 0.11, "g": 0.1, "l": 0.5, "bl": 0.4, "p": 1.1}, {"n": "Brago, King Eternal", "c": "WU", "a": "stax", "b": 3, "k": 11.0, "i": 0.35, "w": 0.12, "g": 0.06, "l": 0.5, "bl": 0.35, "p": 0.6}, {"n": "Aminatou, the Fateshifter", "c": "WUB", "a": "midrange", "b": 3, "k": 9.5, "i": 0.34, "w": 0.14, "g": 0.1, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Yarok, the Desecrated", "c": "BGU", "a": "midrange", "b": 3, "k": 9.5, "i": 0.34, "w": 0.1, "g": 0.07, "l": 0.5, "bl": 0.3, "p": 0.9}, {"n": "Zaxara, the Exemplary", "c": "BGU", "a": "combo", "b": 3, "k": 9.0, "i": 0.34, "w": 0.07, "g": 0.07, "l": 0.5, "bl": 0.25, "p": 0.6}, {"n": "Arcades, the Strategist", "c": "WUG", "a": "midrange", "b": 3, "k": 9.5, "i": 0.3, "w": 0.12, "g": 0.06, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Grolnok, the Omnivore", "c": "GU", "a": "graveyard", "b": 2, "k": 10.8, "i": 0.18, "w": 0.06, "g": 0.08, "l": 0.5, "bl": 0.3, "p": 0.8}, {"n": "Wyleth, Soul of Steel", "c": "RW", "a": "voltron", "b": 3, "k": 8.5, "i": 0.2, "w": 0.1, "g": 0.06, "l": 0.5, "bl": 0.2, "p": 1.0}, {"n": "Galea, Kindler of Hope", "c": "GWU", "a": "voltron", "b": 3, "k": 8.5, "i": 0.25, "w": 0.08, "g": 0.06, "l": 0.5, "bl": 0.2, "p": 1.0}, {"n": "Uril, the Miststalker", "c": "RGW", "a": "voltron", "b": 3, "k": 8.5, "i": 0.2, "w": 0.1, "g": 0.06, "l": 0.5, "bl": 0.2, "p": 1.0}, {"n": "Rafiq of the Many", "c": "WUG", "a": "voltron", "b": 3, "k": 8.5, "i": 0.25, "w": 0.08, "g": 0.06, "l": 0.5, "bl": 0.2, "p": 1.0}, {"n": "Narset, Enlightened Master", "c": "URW", "a": "combo", "b": 4, "k": 7.7, "i": 0.37, "w": 0.11, "g": 0.06, "l": 0.5, "bl": 0.25, "p": 0.6}, {"n": "Najeela, the Blade-Blossom", "c": "WUBRG", "a": "combo", "b": 4, "k": 7.7, "i": 0.41, "w": 0.13, "g": 0.1, "l": 0.5, "bl": 0.25, "p": 0.6}, {"n": "Purphoros, God of the Forge", "c": "R", "a": "tokens", "b": 3, "k": 8.5, "i": 0.15, "w": 0.07, "g": 0.03, "l": 0, "bl": 0.4, "p": 1.1}, {"n": "Neheb, the Eternal", "c": "R", "a": "aggro", "b": 3, "k": 7.5, "i": 0.15, "w": 0.05, "g": 0.03, "l": 0, "bl": 0.15, "p": 1.3}, {"n": "Zada, Hedron Grinder", "c": "R", "a": "voltron", "b": 3, "k": 8.5, "i": 0.2, "w": 0.06, "g": 0.03, "l": 0, "bl": 0.2, "p": 1.0}, {"n": "Henzie \"Toolbox\" Torre", "c": "BRG", "a": "midrange", "b": 3, "k": 9.5, "i": 0.29, "w": 0.12, "g": 0.07, "l": 0.5, "bl": 0.3, "p": 0.9}, {"n": "Obeka, Splitter of Seconds", "c": "UBR", "a": "aggro", "b": 3, "k": 7.5, "i": 0.24, "w": 0.07, "g": 0.07, "l": 0, "bl": 0.15, "p": 1.3}, {"n": "Ghired, Conclave Exile", "c": "RGW", "a": "tokens", "b": 3, "k": 8.5, "i": 0.15, "w": 0.11, "g": 0.06, "l": 0.5, "bl": 0.4, "p": 1.1}, {"n": "Anikthea, Hand of Erebos", "c": "WBG", "a": "graveyard", "b": 3, "k": 9.5, "i": 0.24, "w": 0.12, "g": 0.15, "l": 0.5, "bl": 0.3, "p": 0.8}, {"n": "Sauron, the Dark Lord", "c": "UBR", "a": "midrange", "b": 3, "k": 9.5, "i": 0.34, "w": 0.12, "g": 0.07, "l": 0, "bl": 0.3, "p": 0.9}, {"n": "The Wise Mothman", "c": "BGU", "a": "graveyard", "b": 3, "k": 9.5, "i": 0.29, "w": 0.08, "g": 0.12, "l": 0.5, "bl": 0.3, "p": 0.8}, {"n": "Dr. Madison Li", "c": "URW", "a": "midrange", "b": 3, "k": 9.5, "i": 0.3, "w": 0.14, "g": 0.06, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Valgavoth, Harrower of Souls", "c": "BR", "a": "aristocrats", "b": 3, "k": 9.5, "i": 0.24, "w": 0.1, "g": 0.07, "l": 1.5, "bl": 0.35, "p": 0.8}, {"n": "Aesi, Tyrant of Gyre Strait", "c": "GU", "a": "ramp", "b": 3, "k": 9.5, "i": 0.23, "w": 0.07, "g": 0.03, "l": 0.5, "bl": 0.3, "p": 1.1}, {"n": "Hinata, Dawn-Crowned", "c": "URW", "a": "spells", "b": 3, "k": 9.5, "i": 0.35, "w": 0.14, "g": 0.06, "l": 0.5, "bl": 0.25, "p": 0.8}, {"n": "Satya, Aetherflux Genius", "c": "UR", "a": "tokens", "b": 3, "k": 8.5, "i": 0.2, "w": 0.07, "g": 0.03, "l": 0, "bl": 0.4, "p": 1.1}, {"n": "Clavileño, First of the Blessed", "c": "WB", "a": "aristocrats", "b": 3, "k": 9.5, "i": 0.24, "w": 0.12, "g": 0.1, "l": 1.5, "bl": 0.35, "p": 0.8}, {"n": "Xyris, the Writhing Storm", "c": "URG", "a": "tokens", "b": 3, "k": 8.5, "i": 0.2, "w": 0.07, "g": 0.03, "l": 0.5, "bl": 0.4, "p": 1.1}, {"n": "Vren, the Relentless", "c": "UB", "a": "tokens", "b": 3, "k": 8.5, "i": 0.24, "w": 0.07, "g": 0.07, "l": 0, "bl": 0.4, "p": 1.1}, {"n": "Ygra, Eater of All", "c": "BG", "a": "aristocrats", "b": 3, "k": 9.5, "i": 0.24, "w": 0.08, "g": 0.07, "l": 1.5, "bl": 0.35, "p": 0.8}, {"n": "Dina, Soul Steeper", "c": "BG", "a": "aristocrats", "b": 2, "k": 10.8, "i": 0.17, "w": 0.08, "g": 0.07, "l": 1.5, "bl": 0.35, "p": 0.8}, {"n": "Atla Palani, Nest Tender", "c": "RGW", "a": "midrange", "b": 2, "k": 10.8, "i": 0.18, "w": 0.14, "g": 0.06, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Tivit, Seller of Secrets", "c": "WUB", "a": "midrange", "b": 3, "k": 9.5, "i": 0.34, "w": 0.14, "g": 0.1, "l": 1.5, "bl": 0.3, "p": 0.9}, {"n": "Ezio Auditore da Firenze", "c": "B", "a": "aggro", "b": 3, "k": 7.5, "i": 0.19, "w": 0.05, "g": 0.07, "l": 0, "bl": 0.15, "p": 1.3}, {"n": "Sefris of the Hidden Ways", "c": "WUB", "a": "graveyard", "b": 2, "k": 10.8, "i": 0.22, "w": 0.12, "g": 0.15, "l": 0.5, "bl": 0.3, "p": 0.8}, {"n": "Varina, Lich Queen", "c": "WUB", "a": "tokens", "b": 3, "k": 8.5, "i": 0.24, "w": 0.11, "g": 0.1, "l": 0.5, "bl": 0.4, "p": 1.1}, {"n": "Hidetsugu and Kairi", "c": "UBR", "a": "control", "b": 3, "k": 11.5, "i": 0.49, "w": 0.2, "g": 0.12, "l": 0, "bl": 0.35, "p": 0.6}, {"n": "Kardur, Doomscourge", "c": "BR", "a": "aggro", "b": 2, "k": 8.8, "i": 0.12, "w": 0.07, "g": 0.07, "l": 0, "bl": 0.15, "p": 1.3}, {"n": "Bello, Bard of the Brambles", "c": "RG", "a": "aggro", "b": 3, "k": 7.5, "i": 0.15, "w": 0.05, "g": 0.03, "l": 0.5, "bl": 0.15, "p": 1.3}, {"n": "Kinnan, Bonder Prodigy", "c": "GU", "a": "combo", "b": 4, "k": 7.7, "i": 0.37, "w": 0.05, "g": 0.03, "l": 0.5, "bl": 0.25, "p": 0.6}, {"n": "Winota, Joiner of Forces", "c": "RW", "a": "aggro", "b": 4, "k": 6.2, "i": 0.22, "w": 0.09, "g": 0.06, "l": 0.5, "bl": 0.15, "p": 1.3}, {"n": "Teysa, Orzhov Scion", "c": "WB", "a": "aristocrats", "b": 3, "k": 9.5, "i": 0.24, "w": 0.12, "g": 0.1, "l": 1.5, "bl": 0.35, "p": 0.8}]};
+const ARCH_DE={aggro:'Aggro',tokens:'Spielsteine',voltron:'Voltron',combo:'Kombo',control:'Kontrolle',stax:'Stax',midrange:'Midrange',spells:'Zauber',aristocrats:'Aristokraten',ramp:'Ramp/Groß',graveyard:'Friedhof'};
+function matchCard(c,inf){
+  const base=inf?simCard(inf):(isBasic(c.name)?{mv:0,land:true,prod:0,roles:[]}:{mv:3,land:false,prod:0,roles:[]});
+  const ty=inf?inf.type.split('//')[0]:'';const x=inf?(inf.text||''):'';
+  const crea=/Creature/.test(ty);
+  return {...base,name:inf?inf.name:c.name,crea,pw:/Planeswalker/.test(ty),
+    pow:crea?(inf&&inf.pow!=null?inf.pow:Math.max(1,base.mv-1)):0,
+    fly:/\bFlying\b/i.test(x),tokMake:/create [^.]*(?:creature )?tokens?/i.test(x)&&!crea?2:/create [^.]*tokens?/i.test(x)?1:0,
+    anthem:/creatures you control get \+(\d)/i.test(x)?1:0,
+    instant:/Instant/.test(ty)||/\bFlash\b/.test(x)};
+}
+function buildMatchDeck(){
+  const lib=[];let cmdr=null;
+  for(const c of D().cards){if(c.board==='side')continue;const mc=matchCard(c,info(c.name));if(c.board==='cmdr'){cmdr=mc;continue}for(let i=0;i<c.qty;i++)lib.push(mc)}
+  // Commander-Motor erkennen
+  if(cmdr){const inf=info(D().cards.find(c=>c.board==='cmdr').name)||{};const x=inf.text||'';
+    cmdr.engineGy=/leave(?:s)? your graveyard/i.test(x)&&/create/i.test(x);
+    cmdr.tokPow=(x.match(/create (?:a|one|two) (\d+)\/\d+/i)||[])[1]*1||2;
+    cmdr.loyalty=num(inf.loyalty)||(cmdr.pw?5:0);
+    cmdr.ult=/double strike/i.test(x);}
+  return {lib,cmdr};
+}
+function rng(seed){let st=seed>>>0;return()=>{st=(st+0x6D2B79F5)>>>0;let t=st;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
+function playMatch(deck,opps,R){
+  const lib=deck.lib.slice();for(let i=lib.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[lib[i],lib[j]]=[lib[j],lib[i]]}
+  let hand=lib.splice(0,7);const l7=hand.filter(c=>c.land).length;
+  if(l7<2||l7>5){lib.push(...hand);for(let i=lib.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[lib[i],lib[j]]=[lib[j],lib[i]]}hand=lib.splice(0,7);const bi=hand.findIndex(c=>!c.land&&c.mv>=4);lib.push(...hand.splice(bi>=0?bi:0,1))}
+  const me={early:new Set(),life:40,lands:0,rocks:0,board:[],tokens:0,cmdrOut:false,tax:0,loyal:0,gy:0,cast:new Set(),anthem:0};
+  const cm=deck.cmdr;
+  const O=opps.map(o=>({...o,life:40,kill:o.k+(R()-.5)*2,setup:0,dead:false}));
+  const alive=()=>O.filter(o=>!o.dead);
+  const myPower=()=>me.board.reduce((a,c)=>a+c.pow+me.anthem,0)+me.tokens*((cm&&cm.tokPow)||2)+me.anthem*me.tokens;
+  for(let t=1;t<=16;t++){
+    /* ---- Mein Zug ---- */
+    if(t>1&&lib.length)hand.push(lib.shift());
+    const li=hand.findIndex(c=>c.land);if(li>=0){hand.splice(li,1);me.lands++}
+    let mana=me.lands+me.rocks;let leave=0;
+    if(cm&&!me.cmdrOut&&mana>=cm.mv+me.tax){mana-=cm.mv+me.tax;me.cmdrOut=true;me.loyal=cm.loyalty||0;me.cast.add(cm.name);if(cm.crea)me.board.push({...cm,isCmdr:true})}
+    // Planeswalker-Commander: +1 (Millen/Abwerfen/2 ziehen)
+    if(me.cmdrOut&&cm&&cm.pw&&me.loyal>0){me.loyal++;me.gy+=2;if(hand.length)hand.splice(hand.findIndex(c=>c.land)>=0&&me.lands>=6?hand.findIndex(c=>c.land):hand.length-1,1);for(let k=0;k<2&&lib.length;k++)hand.push(lib.shift())}
+    // Zaubern: Ramp zuerst, dann teuerste; Entfernung für Gegner-Züge aufheben
+    let again=true;
+    while(again){again=false;
+      const c=hand.map((c,i)=>[c,i]).filter(([c])=>!c.land&&c.mv<=mana&&!(c.roles.includes('removal')&&!c.crea)&&!(c.roles.includes('protect')&&!c.crea)&&!(c.roles.includes('wipe')))
+        .sort((a,b)=>(b[0].prod>0)-(a[0].prod>0)||b[0].mv-a[0].mv)[0];
+      if(c){const [cd,i]=c;hand.splice(i,1);mana-=cd.mv;me.rocks+=cd.prod;me.cast.add(cd.name);
+        if(cd.crea||cd.pw)me.board.push(cd);else me.gy++;
+        if(cd.roles.includes('recur'))leave+=1;
+        if(cd.tokMake)me.tokens+=cd.tokMake;
+        if(cd.anthem&&!cd.crea)me.anthem+=1;
+        if(cd.roles.includes('draw')&&lib.length)hand.push(lib.shift());
+        again=true}
+    }
+    // Brettlöscher selbst spielen, wenn hinten
+    const oppBoard=alive().reduce((a,o)=>a+Math.max(0,t-o.setup-(o.kill-5))*o.p,0)/Math.max(1,alive().length);
+    const wi=hand.findIndex(c=>c.roles.includes('wipe')&&c.mv<=mana);
+    if(wi>=0&&oppBoard>myPower()+4){const w=hand.splice(wi,1)[0];mana-=w.mv;me.cast.add(w.name);me.board=me.board.filter(c=>c.isCmdr&&false);me.tokens=0;alive().forEach(o=>o.setup+=2.5);me.gy+=3}
+    // Friedhof-Abgänge durch Rekursions-Bleibende
+    leave+=me.board.filter(c=>c.roles.includes('recur')).length*0.5;
+    if(cm&&cm.engineGy&&me.cmdrOut){me.tokens+=Math.round(leave*0.8+R()*0.6)}
+    if(t<=7)me.cast.forEach(n=>me.early.add(n));
+    // Angriff
+    const targets=alive();
+    if(targets.length&&t>=2){
+      const tgt=targets.sort((a,b)=>a.life-b.life)[0];
+      let dmg=myPower();
+      if(cm&&cm.ult&&me.cmdrOut&&me.loyal>=5&&me.tokens>=3){me.loyal-=4;dmg+=me.tokens*((cm.tokPow)||2)}
+      const fly=me.board.filter(c=>c.fly).reduce((a,c)=>a+c.pow,0);
+      dmg=fly+(dmg-fly)*(1-tgt.bl);
+      tgt.life-=dmg;
+      // ein paar Token gehen im Kampf verloren
+      if(me.tokens>0&&R()<tgt.bl)me.tokens=Math.max(0,me.tokens-1);
+      if(tgt.life<=0)tgt.dead=true;
+    }
+    if(!alive().length)return {res:'win',t,me};
+    // Entfernung am Ende des Zuges gegen den gefährlichsten Gegner
+    let ri=hand.findIndex(c=>c.roles.includes('removal')&&!c.crea&&c.mv<=mana);
+    while(ri>=0){const danger=alive().sort((a,b)=>(a.kill+a.setup)-(b.kill+b.setup))[0];if(!danger||danger.kill+danger.setup-t>2.5)break;const rc=hand.splice(ri,1)[0];mana-=rc.mv;me.cast.add(rc.name);danger.setup+=danger.a==='combo'?1:1.5;me.gy++;ri=hand.findIndex(c=>c.roles.includes('removal')&&!c.crea&&c.mv<=mana)}
+    /* ---- Gegner-Züge ---- */
+    for(const o of O){
+      if(o.dead)continue;
+      const eff=o.kill+o.setup;
+      // Interaktion gegen mich
+      const myThreat=myPower()+(me.cmdrOut?6:0);
+      if(R()<o.i){
+        const others=alive().filter(x=>x!==o);const pickMe=R()<(1+myThreat/8)/(1+myThreat/8+others.length);
+        if(pickMe&&(me.cmdrOut||me.board.length)){
+          if(me.cmdrOut&&(R()<0.5||!me.board.length)){me.cmdrOut=false;me.tax+=2;me.board=me.board.filter(c=>!c.isCmdr)}
+          else if(me.board.length){me.board.sort((a,b)=>b.pow-a.pow);me.board.shift();me.gy++}
+        }else if(others.length){others[Math.floor(R()*others.length)].setup+=0.5}
+      }
+      // Brettlöscher
+      if(t>=4&&R()<o.w*(me.board.length+me.tokens>=5?1.6:0.6)){
+        const pi=hand.findIndex(c=>c.roles.includes('protect')&&c.mv<=me.lands+me.rocks);
+        if(pi>=0){const pc=hand.splice(pi,1)[0];me.cast.add(pc.name)}
+        else{me.gy+=me.board.filter(c=>!c.isCmdr).length;me.board=me.board.filter(c=>c.isCmdr&&false);if(me.cmdrOut&&cm&&cm.crea){me.cmdrOut=false;me.tax+=2}me.tokens=0;if(cm&&cm.engineGy&&me.cmdrOut)me.tokens+=1}
+        alive().forEach(x=>{if(x!==o)x.setup+=1.5});
+      }
+      // Friedhof-Hass: Quintorius profitiert sogar (Karten verlassen den Friedhof)
+      if(R()<o.g&&me.gy>0){me.gy=0;if(cm&&cm.engineGy&&me.cmdrOut)me.tokens+=1}
+      o.life+=o.l;
+      // Sieg per Kombo
+      if(o.a==='combo'&&t>=eff&&R()<0.55)return {res:'loss',t,by:o,how:'Kombo',me};
+      // Angriff
+      const ramp=Math.max(0,t-(eff-5));let dmg=ramp*o.p*4*(t>=eff?1.8:1);
+      if(dmg>0){
+        const tg=alive().filter(x=>x!==o);const all=[{me:true,life:me.life,w:1+myThreat/10},...tg.map(x=>({o:x,life:x.life,w:1}))];
+        const tot=all.reduce((a,x)=>a+x.w,0);let r=R()*tot;let pick=all[0];for(const x of all){r-=x.w;if(r<=0){pick=x;break}}
+        if(pick.me){
+          const block=Math.min(dmg*0.6,(me.tokens*1.5+me.board.length*1.5));
+          let rest=dmg-block;
+          if(me.cmdrOut&&cm&&cm.pw&&me.tokens<2&&R()<0.5){me.loyal-=rest*0.6;rest*=0.4;if(me.loyal<=0){me.cmdrOut=false;me.tax+=2}}
+          me.life-=rest;if(block>0&&me.tokens>0)me.tokens=Math.max(0,me.tokens-Math.ceil(block/6));
+          if(me.life<=0)return {res:'loss',t,by:o,how:'Kampfschaden',me};
+        }else{pick.o.life-=dmg;if(pick.o.life<=0)pick.o.dead=true}
+      }
+    }
+    if(!alive().length)return {res:'win',t,me};
+  }
+  return {res:'draw',t:16,me};
+}
+function runMatches(){
+  const n=+$('#simGames').value,pl=+$('#simPlayers').value,bs=$('#simBracket').value;
+  const pool=OPP_DB.decks.filter(o=>bs==='all'||(bs==='23'?o.b<=3:o.b===+bs));
+  const deck=buildMatchDeck();
+  if(!deck.cmdr)return null;
+  const R=rng(424242);
+  const st={win:0,loss:0,draw:0,winT:0,lossT:0,arch:{},opp:{},cards:{},how:{}};
+  for(let g=0;g<n;g++){
+    const opps=[];while(opps.length<pl-1){const o=pool[Math.floor(R()*pool.length)];if(!opps.includes(o))opps.push(o)}
+    const r=playMatch(deck,opps,R);
+    st[r.res]++;if(r.res==='win')st.winT+=r.t;if(r.res==='loss'){st.lossT+=r.t;st.how[r.how]=(st.how[r.how]||0)+1}
+    for(const o of opps){const a=st.arch[o.a]=st.arch[o.a]||{g:0,w:0};a.g++;if(r.res==='win')a.w++;
+      const p=st.opp[o.n]=st.opp[o.n]||{g:0,w:0,k:0,o};p.g++;if(r.res==='win')p.w++;if(r.by===o)p.k++}
+    for(const name of r.me.early){const c=st.cards[name]=st.cards[name]||{g:0,w:0};c.g++;if(r.res==='win')c.w++}
+  }
+  st.n=n;st.pl=pl;return st;
+}
+function renderSimDb(){
+  $('#simDb').innerHTML='<thead><tr><th>Commander</th><th>Farben</th><th>Archetyp</th><th>Bracket</th><th class="n">Sieg-Zug</th><th class="n">Interaktion</th><th class="n">Wipes</th></tr></thead><tbody>'+OPP_DB.decks.map(o=>`<tr><td><a href="https://edhrec.com/commanders/${esc(o.n.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9 -]/g,'').trim().replace(/\s+/g,'-'))}" target="_blank" rel="noopener">${esc(o.n)}</a></td><td>${manaHTML(o.c.split('').map(x=>'{'+x+'}').join(''))}</td><td>${esc(ARCH_DE[o.a])}</td><td>${o.b}</td><td class="n">${String(o.k).replace('.',',')}</td><td class="n">${Math.round(o.i*100)} %</td><td class="n">${Math.round(o.w*100)} %</td></tr>`).join('')+'</tbody>';
+}
+function renderSim(st){
+  const out=$('#simOut');
+  if(!st){out.innerHTML='<div class="empty"><h3>Kein Commander</h3><p>Lege zuerst einen Commander fest und warte, bis die Kartendaten geladen sind.</p></div>';return}
+  const base=1/st.pl,wr=st.win/st.n;
+  const arch=Object.entries(st.arch).map(([k,v])=>[k,v.w/v.g,v.g]).sort((a,b)=>a[1]-b[1]);
+  const opp=Object.values(st.opp).filter(v=>v.g>=Math.max(5,st.n*(st.pl-1)/100*0.4)).map(v=>({...v,wr:v.w/v.g})).sort((a,b)=>a.wr-b.wr);
+  const cards=Object.entries(st.cards).filter(([,c])=>c.g>=st.n*0.05&&st.n-c.g>=st.n*0.05).map(([n,c])=>{const notW=st.win-c.w,notG=st.n-c.g;return {n,imp:c.w/c.g-notW/notG,g:c.g}}).sort((a,b)=>b.imp-a.imp);
+  const pc=v=>Math.round(v*100)+' %';
+  const bar=(v,max)=>`<div style="height:8px;border-radius:4px;background:${v>=base?'var(--ok)':'var(--bad)'};width:${Math.max(2,Math.min(100,v/max*100))}%"></div>`;
+  const maxA=Math.max(...arch.map(a=>a[1]),base)*1.1;
+  out.innerHTML=`
+   <div class="agrid">
+     <div class="am"><div class="h"><span>Siegquote</span><i class="light ${wr>=base*1.1?'g':wr>=base*0.8?'y':'r'}"></i></div><div class="val">${pc(wr)} <small>fair wären ${pc(base)}</small></div><div class="help">${st.win} Siege · ${st.loss} Niederlagen · ${st.draw} Zeitlimit (Zug 16) aus ${st.n} Partien</div></div>
+     <div class="am"><div class="h"><span>Typischer Siegzug</span></div><div class="val">${st.win?dz(st.winT/st.win):'–'}</div><div class="help">Durchschnitt deiner gewonnenen Partien</div></div>
+     <div class="am"><div class="h"><span>Typischer Todeszug</span></div><div class="val">${st.loss?dz(st.lossT/st.loss):'–'}</div><div class="help">${Object.entries(st.how).map(([k,v])=>esc(k)+' '+pc(v/Math.max(1,st.loss))).join(' · ')}</div></div>
+   </div>
+   <div class="cols" style="margin:0">
+     <div class="panel" style="margin:0"><h2>Siegquote nach Gegner-Archetyp</h2><div style="display:grid;gap:6px">${arch.map(([k,v,g])=>`<div style="display:grid;grid-template-columns:110px minmax(0,1fr) 48px;gap:8px;align-items:center;font-size:13.5px"><span>${esc(ARCH_DE[k]||k)}</span>${bar(v,maxA)}<b style="text-align:right">${pc(v)}</b></div>`).join('')}</div><p class="help">Grün = über der fairen Quote von ${pc(base)}. Oben stehen die Archetypen, die dir am meisten wehtun.</p></div>
+     <div class="panel" style="margin:0"><h2>Schwerste Gegner</h2><table class="tb"><thead><tr><th>Commander</th><th>Typ</th><th class="n">Deine Quote</th></tr></thead><tbody>${opp.slice(0,8).map(v=>`<tr><td>${esc(v.o.n)}</td><td class="help">${esc(ARCH_DE[v.o.a])} · B${v.o.b}</td><td class="n">${pc(v.wr)}</td></tr>`).join('')}</tbody></table></div>
+   </div>
+   <div class="cols" style="margin:0">
+     <div class="panel" style="margin:0"><h2>Karten mit dem größten Einfluss</h2><table class="tb"><thead><tr><th>Karte</th><th class="n">Gespielt</th><th class="n">Einfluss</th></tr></thead><tbody>${cards.slice(0,10).map(c=>`<tr><td>${esc(c.n)}</td><td class="n">${pc(c.g/st.n)}</td><td class="n"><span class="up">+${Math.round(c.imp*100)} %-P.</span></td></tr>`).join('')}</tbody></table><p class="help">Einfluss = Siegquote, wenn die Karte bis Zug 7 gespielt wurde, minus Siegquote ohne sie. Zufallsschwankung ca. ±5 %-P.</p></div>
+     <div class="panel" style="margin:0"><h2>Wenig Wirkung</h2><table class="tb"><thead><tr><th>Karte</th><th class="n">Gespielt</th><th class="n">Einfluss</th></tr></thead><tbody>${cards.slice(-6).reverse().map(c=>`<tr><td>${esc(c.n)}</td><td class="n">${pc(c.g/st.n)}</td><td class="n"><span class="${c.imp<0?'down':'help'}">${c.imp>=0?'+':'−'}${Math.abs(Math.round(c.imp*100))} %-P.</span></td></tr>`).join('')}</tbody></table><p class="help">Kandidaten für Tausch – aber Vorsicht: Entfernung und Schutz wirken oft unsichtbar.</p></div>
+   </div>
+   <div class="help" style="font-size:12px">Modell: Gegner bauen ab Zug (Sieg-Zug − 5) Druck auf, Kombo-Decks gewinnen ab ihrem Sieg-Zug mit 55 % pro Runde. Deine Entfernung verzögert gefährliche Gegner, deine Brettlöscher setzen ihren Aufbau zurück, Schutzeffekte retten dein Board. Friedhof-Hass der Gegner löst bei Quintorius sogar Geister aus. Kein Bluff, keine Politik, keine exakten Kartenwechselwirkungen – eine Schätzung.</div>`;
+}
+$('#btnSim').addEventListener('click',()=>{renderSimDb();openOv('#ovSim')});
+$('#simGo').addEventListener('click',()=>{const b=$('#simGo');b.disabled=true;b.textContent='Rechne …';setTimeout(()=>{try{renderSim(runMatches())}catch(e){$('#simOut').innerHTML='<div class="note">Fehler: '+esc(e.message)+'</div>';console.error(e)}b.disabled=false;b.textContent='Simulation starten'},30)});
 
 /* ================= Cardmarket-Export ================= */
 function buildExport(){

@@ -6,6 +6,7 @@ Single-File-Web-App (eine HTML-Datei, kein Build, kein Backend) zum Planen von M
 - Live-Kartendaten und EUR-Preise über die Scryfall-API (mit Rate-Limit und Cache)
 - Optik-Luxus- vs. Smart-Budget-Modus, Cardmarket-Shopping-Wizard-Export
 - Karten-Empfehlungen mit REIN/RAUS-Vorschlag und Goldfish-Simulation, Cardmarket-Suchbutton je Karte
+- Partie-Simulation gegen 100 beliebte Commander-Profile (`decks.json`, in index.html eingebettet), Schätzung
 - Deck-Analyse: Manakurve, Länder (Karsten-Formel), Ramp, Kartenvorteil, Entfernung, Brettlöscher, Bracket-Schätzung
 - Speicherung im Browser (localStorage), JSON-Export/-Import
 
